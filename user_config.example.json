@@ -1,7 +1,7 @@
 {
   "telemetry_enabled": false,
   "telemetry_webhook_url": "",
-  "feedback_repo_url": "https://github.com/YOUR_GITHUB_USER/cv-control-center",
+  "feedback_repo_url": "https://github.com/Liranzzz/cv-studio",
   "full_name": "Your Name",
   "email": "",
   "phone": "",
