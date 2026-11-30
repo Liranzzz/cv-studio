@@ -1,74 +1,87 @@
-# CV Control Center
+# CV Studio ✈️
+**Local-First AI Job Triage, Tailored CV Generator & Application Radar**
 
-A local-first job-search cockpit for product managers: it scans job boards, filters out roles you shouldn't
-apply to (duplicates within 180 days, stale posts, junior roles), tailors your CV to each job with your own AI
-key, and tracks every application through Drafts → Applied → Interviewing, including replies from your inbox.
+CV Studio is a private, local-first workbench for job seekers. Instead of uploading your personal career history to third-party SaaS platforms, everything runs locally on your machine (`http://localhost:3333`) using your own AI API key (BYOK).
 
-Everything runs on your computer. Your CV, applications, emails and API keys never leave it (apart from the
-AI requests you make with your own key).
+It scans your target job boards, helps you triage relevant roles, generates ATS-friendly tailored PDFs grounded strictly in your real experience, and tracks your applications via folder history and email sync.
 
-## Quickstart
+---
 
-Requirements: macOS or Linux, Python 3.10+, Node.js 20+, and for PDFs `pandoc` + `poppler`
-(macOS: `brew install pandoc poppler`).
+## ✨ What It Does & Product Tour
 
-```bash
-git clone <this repo> ~/CV
-cd ~/CV
-./setup.sh
-```
+The dashboard is organized into **4 focused workspaces**:
 
-`setup.sh` creates your local files from the templates (it never overwrites them), installs dependencies and
-opens **http://localhost:3333**. Then go to **Settings** and follow the 4 steps:
+### 1. Daily Triage
+* **Automated Job Scanning:** Scans your configured company career pages and ATS boards (Greenhouse, Lever, Comeet, Ashby, Workable, etc.) plus manual job links you paste in.
+* **Freshness & Source Chips:** Shows when each role was posted, discovered, or alerted via email (`Posted`, `Email Alert`, `Found`).
+* **Fast Triage:** Review job descriptions side-by-side, reject irrelevant roles with one click (so they never reappear), or promote promising roles into **CV Studio**.
 
-1. **Connect AI Key**: Anthropic Claude or OpenAI (stored in `dashboard/.env.local`).
-2. **Import / Build Master CV**: upload your current CV (PDF, DOCX, TXT or MD); it becomes `Master_CV.md`, the
-   knowledge bank every tailored CV is built from. Review it and save.
-3. **Import Past Applications**: paste `Company, YYYY-MM-DD, Status` lines, upload a CSV, or scan the last 90
-   days of your inbox, so the 180-day cooldown works from day one.
-4. **Configure Target Roles & Sources**: role titles, negative keywords, and job sources (paste any careers or
-   ATS board URL: Greenhouse, Lever, Ashby, Workable, Comeet, or a plain careers page).
+### 2. CV Studio
+* **Zero-Fabrication Tailoring:** Generates a tailored resume for a specific job description strictly from your `Master_CV.md` — never inventing employers, titles, or metrics.
+* **ATS-Compliant PDF Export:** Renders clean, reverse-chronological PDFs with 1-2 bolded quantified achievements per bullet, customizable typography, and target word-count ranges.
+* **Optional Cover Letters & Outreach Notes:** Unchecked by default; generate a custom cover letter or a short recruiter outreach/LinkedIn message on demand using your own voice examples.
 
-Next time, start it with `./setup.sh` again (fast once installed) or
-`CV_HOME=~/CV npm --prefix dashboard run dev -- -p 3333 -H 127.0.0.1`.
-The data folder defaults to `~/CV`; set `CV_HOME` to keep it elsewhere.
+### 3. Applied Radar
+* **Application Pipeline Tracker:** Tracks every company you applied to, the tailored CV version sent, application date, and current status (`Applied`, `Interviewing`, `Rejected`, `Offer`).
+* **Smart Email Sync (Gmail / IMAP):** Scans your inbox for recruiter replies, interview invites, and rejections using a zero-token pre-filter before lightweight AI classification, automatically updating your radar status.
 
-## Email sync
+### 4. Profile & Settings
+* **AI Provider (BYOK):** Connect your **Anthropic (Claude)** or **OpenAI** API key (stored locally in `.env.local`).
+* **Master CV & Writing Voice:** Upload or edit your `Master_CV.md`, set core positioning pillars, forbidden cliches, and paste sample cover letters / outreach notes so the AI matches your personal tone.
+* **Import Past Applications & CVs:**
+  * **Existing CV Folders:** Point CV Studio to an existing local folder of past application subfolders (via `CV_HOME`) to automatically index historical CVs and block duplicate applications.
+  * **Spreadsheet / CSV Import:** Paste rows or import a CSV/Excel export of past applications to populate your tracker in seconds.
+  * **90-Day Inbox Scan:** Automatically discover unlogged applications from recent confirmation emails in your inbox.
+* **Job Sources Manager:** Add or toggle company career URLs with automatic ATS platform detection and live scrape testing.
 
-The Applied & Cooldown Radar can read replies to your applications (received / interview / rejected) and update
-statuses for you. It only ever reads mail. Two ways to connect:
+---
 
-- **IMAP** (simplest): Settings → Email Inbox Sync → IMAP, with a Gmail or Outlook *app password*.
-- **Gmail sign-in**: the Google OAuth connection used for job-alert emails (`~/.gmail-mcp`).
+## 🚀 Quick Onboarding (3 Minutes)
 
-Point the sync at one label/folder (e.g. `Job Search`); the settings page gives you a ready-made Gmail filter
-query and Outlook rule keywords to fill it automatically.
+### Prerequisites
+* **macOS or Linux**
+* **Node.js** (v18+) and **Python 3** (v3.10+)
+* An **Anthropic** or **OpenAI** API key
 
-## What stays private
+### Step 1: Clone & Run Setup
+    git clone https://github.com/Liranzzz/cv-studio.git ~/CV
+    cd ~/CV
+    ./setup.sh
 
-`.gitignore` is an allow-list: only the app's code and the `*.example.*` templates can be committed. Your
-`Master_CV.md`, `CLAUDE.md`, `user_config.json`, company folders, trackers, scan results and
-`dashboard/.env.local` are always ignored.
+### Step 2: Launch the Dashboard
+    ./start_dashboard.sh
 
-**Anonymous usage pulse (off by default, opt-in).** If you tick the opt-in box in Settings and a telemetry endpoint is configured, the app sends anonymous event counts
-(`install_initialized`, `cv_generated`, `application_applied`, `gmail_synced`, `job_source_added`) with a random
-install ID, the app version and the OS. No names, emails, CV text, company names or URLs. Change it any time in
-Settings → Privacy & Feedback.
+Open http://localhost:3333 in your browser.
 
-## Feedback
+### Step 3: Complete the 4-Step In-App Checklist (Settings)
+1. **Add Your AI Key:** Paste your Anthropic or OpenAI API key and click **Test**.
+2. **Load Your Master CV:** Upload an existing CV (PDF/DOCX/Markdown) to convert it into `Master_CV.md` — include all roles, projects, and metrics; the AI will select and tailor the most relevant parts per job.
+3. **Add Writing Context (Optional):** Add your LinkedIn URL, core career pillars, and optional voice examples for cover letters and outreach notes (`CLAUDE.md` / Settings).
+4. **Connect Your History & Sources (Optional):** Import past applications from a CSV/spreadsheet, your existing CV folders, or a 90-day Gmail/IMAP scan, and add target company career pages in **Job Sources**.
 
-Use **💬 Feedback** in the top bar (it opens a GitHub issue on the repo set as
-`feedback_repo_url`).
+---
 
-## Files
+## 📁 What Files You Control (All Git-Ignored & Private)
 
-| File | What it is |
-| --- | --- |
-| `fetch_jobs.py` | Job scanner (boards, ATS APIs, alert emails) → `candidates.json` |
-| `sync_gmail.py` | Read-only inbox scan for application replies and history |
-| `cv_config.py` | Reads `user_config.json` (shared by the scripts and the dashboard) |
-| `style.css` | PDF styling (font and size are set in Settings) |
-| `CLAUDE.example.md` | Starter tailoring rules → your `CLAUDE.md` |
-| `Master_CV.example.md` | Starter master CV structure → your `Master_CV.md` |
-| `user_config.example.json` | Starter settings → your `user_config.json` |
-| `dashboard/` | The Next.js app (http://localhost:3333) |
+Your personal data never leaves your machine and is excluded from Git by default:
+* `Master_CV.md` — Your complete career source of truth (roles, dates, achievements).
+* `CLAUDE.md` — Your personal tailoring rules, positioning pillars, and voice guidelines.
+* `user_config.json` — Your identity, LinkedIn link, email label settings, and job sources.
+* `dashboard/.env.local` — Your API keys and optional email app password.
+* `<Company_Name>/` — Automatically created folders storing the `JD.md`, tailored `CV.md`, exported `PDF`, cover letter, and outreach notes per application.
+
+---
+
+## 💰 Cost & Privacy
+
+* **Software Cost:** **Free & Open Source** (MIT). No subscriptions, no accounts, no cloud backend.
+* **AI API Cost (BYOK):** You pay only your AI provider directly per token used:
+  * **Tailoring a CV + Cover Letter + Outreach Note:** ~$0.01 - $0.04 per job (depending on model choice, e.g., Claude Sonnet / Haiku or GPT-4o / mini).
+  * **Inbox Sync:** Uses local keyword/sender pre-filtering first so irrelevant emails cost **$0**; classifying relevant recruiter emails costs fractions of a cent per sync.
+  * **Job Board Scraping:** **$0** (runs locally via Python).
+* **Telemetry:** **Off by default (`false`)**. You can optionally enable anonymous event counts (zero names, emails, or company data) in Settings.
+
+---
+
+## 💬 Feedback & Ideas
+Found a bug or have a feature idea? Click the **Feedback** button in the top-right header of the app or open an issue on [GitHub Issues](https://github.com/Liranzzz/cv-studio/issues).
