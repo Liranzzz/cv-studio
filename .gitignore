@@ -1,0 +1,39 @@
+# CV Control Center: everything personal stays on this computer.
+# Allow-list: ignore the whole folder, then re-include only the app. Company folders, CVs,
+# trackers, scans and secrets can never be committed by accident.
+/*
+!/.gitignore
+!/README.md
+!/setup.sh
+!/start_dashboard.sh
+!/cv_config.py
+!/fetch_jobs.py
+!/sync_gmail.py
+!/style.css
+!/CLAUDE.example.md
+!/Master_CV.example.md
+!/user_config.example.json
+!/dashboard/
+
+# Explicit personal files (also covered by the allow-list above)
+user_config.json
+Master_CV.md
+_Master_CV_backup*.md
+CLAUDE.md
+candidates.json
+_tracker_status.json
+_ignored_jobs.json
+_cooldown_history.json
+_gmail_sync_state.json
+_ats_watchlist.json
+.env.local
+dashboard/.env.local
+dashboard/.env*.local
+
+# Build output and caches
+dashboard/node_modules/
+dashboard/.next/
+dashboard/tsconfig.tsbuildinfo
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,105 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { CV_DIR } from "./folders";
+
+/** ~/CV/user_config.json (personal, git-ignored). Python reads the same file through ~/CV/cv_config.py. */
+export const USER_CONFIG_PATH = path.join(CV_DIR, "user_config.json");
+
+export type JobSource = {
+  id: string;
+  type: string;
+  name?: string;
+  url?: string;
+  slug?: string;
+  uid?: string;
+  collection_id?: string;
+  enabled: boolean;
+  builtin?: boolean;
+};
+
+export type UserConfig = {
+  install_id: string;
+  telemetry_enabled: boolean;
+  telemetry_webhook_url: string;
+  feedback_repo_url: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  linkedin_url: string;
+  target_roles: string[];
+  negative_keywords: string[];
+  excluded_companies: string[];
+  years_experience: number | null;
+  email_provider: "gmail_oauth" | "imap";
+  email_label: string;
+  gmail_alerts_label: string;
+  pdf: { font: string; font_size_pt: number; word_min: number; word_max: number };
+  tailoring: { pillars: string; forbidden_strings: string[]; custom_instructions: string; cover_letter_examples: string; outreach_examples: string };
+  job_sources: JobSource[];
+};
+
+const DEFAULTS: Omit<UserConfig, "job_sources" | "target_roles" | "negative_keywords" | "excluded_companies"> = {
+  install_id: "",
+  telemetry_enabled: false, // opt-in
+  telemetry_webhook_url: "",
+  feedback_repo_url: "",
+  full_name: "",
+  email: "",
+  phone: "",
+  linkedin_url: "",
+  years_experience: null,
+  email_provider: "gmail_oauth",
+  email_label: "INBOX",
+  gmail_alerts_label: "Jobs_Alerts",
+  pdf: { font: "Arial", font_size_pt: 9, word_min: 850, word_max: 1100 },
+  tailoring: { pillars: "", forbidden_strings: [], custom_instructions: "", cover_letter_examples: "", outreach_examples: "" },
+};
+
+/** Create the file (python3 cv_config.py init) when missing. Returns true when it was created now. */
+export function ensureUserConfig(): boolean {
+  if (fs.existsSync(USER_CONFIG_PATH)) return false;
+  try {
+    const out = execFileSync("python3", [path.join(CV_DIR, "cv_config.py"), "init"], { cwd: CV_DIR, encoding: "utf8", timeout: 20_000 });
+    return Boolean(JSON.parse(out.trim().split("\n").pop() ?? "{}").created);
+  } catch {
+    return false;
+  }
+}
+
+export function readUserConfig(): UserConfig {
+  ensureUserConfig();
+  let data: Partial<UserConfig> = {};
+  try {
+    data = JSON.parse(fs.readFileSync(USER_CONFIG_PATH, "utf8"));
+  } catch {
+    /* defaults */
+  }
+  return {
+    ...DEFAULTS,
+    target_roles: [],
+    negative_keywords: [],
+    excluded_companies: [],
+    job_sources: [],
+    ...data,
+    pdf: { ...DEFAULTS.pdf, ...(data.pdf ?? {}) },
+    tailoring: { ...DEFAULTS.tailoring, ...(data.tailoring ?? {}) },
+  } as UserConfig;
+}
+
+/** Shallow-merge top-level keys (and the pdf / tailoring objects) into user_config.json. */
+export function updateUserConfig(patch: Partial<UserConfig>): UserConfig {
+  const current = readUserConfig();
+  const next: UserConfig = {
+    ...current,
+    ...patch,
+    pdf: { ...current.pdf, ...(patch.pdf ?? {}) },
+    tailoring: { ...current.tailoring, ...(patch.tailoring ?? {}) },
+    install_id: current.install_id, // never changed from the UI
+  };
+  fs.writeFileSync(USER_CONFIG_PATH, JSON.stringify(next, null, 2) + "\n");
+  return next;
+}
+
+/** "Liran Zehavi" -> used in prompts, file names and the cover letter signature. */
+export const candidateName = (cfg = readUserConfig()) => cfg.full_name.trim() || "the candidate";

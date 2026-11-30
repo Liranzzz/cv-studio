@@ -1,0 +1,132 @@
+{
+  "telemetry_enabled": false,
+  "telemetry_webhook_url": "",
+  "feedback_repo_url": "https://github.com/YOUR_GITHUB_USER/cv-control-center",
+  "full_name": "Your Name",
+  "email": "",
+  "phone": "",
+  "linkedin_url": "https://www.linkedin.com/in/your-profile/",
+  "target_roles": [
+    "product manager",
+    "product lead",
+    "head of product",
+    "group pm",
+    "principal pm",
+    "staff pm"
+  ],
+  "negative_keywords": [
+    "gaming",
+    "casino",
+    "poker",
+    "slots",
+    "game designer",
+    "unity",
+    "unreal",
+    "hardware",
+    "silicon",
+    "asic",
+    "fpga",
+    "firmware",
+    "embedded",
+    "product marketing",
+    "pmm",
+    "project manager",
+    "program manager"
+  ],
+  "excluded_companies": [
+    "monday",
+    "monday.com",
+    "palo alto",
+    "palo alto networks",
+    "wix",
+    "microsoft",
+    "google",
+    "meta",
+    "nvidia",
+    "check point",
+    "checkpoint",
+    "sentinelone",
+    "akamai",
+    "servicenow",
+    "applied materials",
+    "walkme",
+    "sap"
+  ],
+  "years_experience": null,
+  "email_provider": "gmail_oauth",
+  "email_label": "INBOX",
+  "gmail_alerts_label": "Jobs_Alerts",
+  "pdf": {
+    "font": "Arial",
+    "font_size_pt": 9,
+    "word_min": 850,
+    "word_max": 1100
+  },
+  "tailoring": {
+    "pillars": "1. AI & Automation\n2. 0->1 / Founding PM\n3. Product Strategy, Scale & Growth\n4. UX, Workflows & Design",
+    "forbidden_strings": [],
+    "custom_instructions": "",
+    "cover_letter_examples": "Example 1 (tone, not content):\nI build products that make complicated work feel simple for the people doing it. At my last role I owned the AI domain from zero: I sat with support teams, watched where answers went wrong, and turned that into an evaluation tool customers actually trusted before go-live.\n\nWhat caught my eye here is the question of when the product should act on its own and when it should ask. I have opinions about that, mostly earned the hard way.\n\nOutside the roadmap, I photograph birds badly and coffee very seriously.\n\nExample 2 (tone, not content):\nShort version: I like the messy middle between what a customer says and what they actually need. ...",
+    "outreach_examples": "Example 1:\nMost automation tools fail at the moment a user has to trust them with something that matters. At my last company I cut AI onboarding from 17 weeks to 3 by making quality measurable before launch, not after. Your role looks like the same problem at a bigger scale. Happy to compare notes for 15 minutes if useful.\n\nExample 2:\nYour JD talks about making a complex workflow feel simple, which is most of what I have done for the last few years. I was the first PM at a no-code automation startup and shipped the builder users still use today. Would be glad to chat, or the application is in."
+  },
+  "job_sources": [
+    {
+      "id": "gmail:alerts",
+      "type": "gmail",
+      "name": "Gmail job alerts (LinkedIn, Glassdoor, ...)",
+      "enabled": true,
+      "builtin": true
+    },
+    {
+      "id": "getro:6263",
+      "type": "getro",
+      "name": "Viola Ventures",
+      "url": "https://careers.viola-group.com",
+      "collection_id": "6263",
+      "enabled": true,
+      "builtin": true
+    },
+    {
+      "id": "getro:9398",
+      "type": "getro",
+      "name": "Grove Ventures",
+      "url": "https://careers.grovevc.com",
+      "collection_id": "9398",
+      "enabled": true,
+      "builtin": true
+    },
+    {
+      "id": "getro:190",
+      "type": "getro",
+      "name": "TLV Partners",
+      "url": "https://jobs.tlv.partners",
+      "collection_id": "190",
+      "enabled": true,
+      "builtin": true
+    },
+    {
+      "id": "secrettelaviv",
+      "type": "secrettelaviv",
+      "name": "Secret Tel Aviv Jobs",
+      "url": "https://jobs.secrettelaviv.com",
+      "enabled": true,
+      "builtin": true
+    },
+    {
+      "id": "pitango",
+      "type": "pitango",
+      "name": "Pitango (reachability check)",
+      "url": "https://jobs.pitango.co",
+      "enabled": true,
+      "builtin": true
+    },
+    {
+      "id": "shushu",
+      "type": "shushu",
+      "name": "Shushu / JobFox (reachability check)",
+      "url": "https://shushu.sh",
+      "enabled": true,
+      "builtin": true
+    }
+  ]
+}

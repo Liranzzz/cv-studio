@@ -1,0 +1,117 @@
+/* ~/CV/style.css: CV PDF styling (pandoc -> weasyprint). 2-3 A4 pages, ATS-clean text layer. */
+@page {
+  size: A4;
+  margin: 0.45in 0.5in;
+}
+
+/* Arial: compact standard font that every ATS parses. The text layer always carries plain ASCII "AI" / "H.I.T."
+   (the dashboard sanitizes lookalike characters before rendering). Ligatures and contextual alternates are off
+   so "AI", "fi", "fl" extract as plain ASCII. */
+html, body {
+  font-family: "Arial", "Helvetica Neue", sans-serif;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+body {
+  font-size: 9pt;
+  line-height: 1.35;
+  color: #1f2937;
+  margin: 0;
+  padding: 0;
+}
+
+/* --- Header: name, headline, contact list --- */
+h1 {
+  font-size: 19pt;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+  margin: 0 0 1pt 0;
+}
+
+/* Headline ("Senior Product Manager | AI, Automation & B2B SaaS") */
+h1 + p {
+  font-size: 10.5pt;
+  font-weight: 600;
+  color: #0369a1;
+  margin: 0 0 3pt 0;
+}
+
+/* Contact bullets -> one plain inline text line ("Phone | Email | LinkedIn"), no flex/grid, so the text layer
+   keeps source order and LinkedIn extracts right after Email, above PROFESSIONAL SUMMARY. */
+h1 + p + ul {
+  list-style: none;
+  padding: 0 0 6pt 0;
+  margin: 0 0 8pt 0;
+  border-bottom: 1.25pt solid #0f172a;
+  font-size: 9pt;
+  color: #475569;
+}
+h1 + p + ul li {
+  display: inline;
+  margin: 0;
+}
+h1 + p + ul li + li::before {
+  content: " | "; /* single spaces: wider gaps make extractors split the line */
+  color: #94a3b8;
+}
+
+/* --- Sections --- */
+h2 {
+  font-size: 10pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #0369a1;
+  margin: 10pt 0 4pt 0;
+  padding-bottom: 1.5pt;
+  border-bottom: 0.75pt solid #cbd5e1;
+  break-after: avoid;
+}
+
+/* Role headers ("CommBox | Senior Product Manager, AI & Automation | 2022-2026") and competency block titles */
+h3 {
+  font-size: 9.9pt;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 7pt 0 1.5pt 0;
+  break-after: avoid;
+}
+
+p {
+  margin: 0 0 4pt 0;
+}
+
+ul {
+  margin: 1.5pt 0 4pt 0;
+  padding-left: 12pt;
+}
+
+li {
+  margin-bottom: 2pt;
+  break-inside: avoid;
+}
+
+/* Bold metrics/product names inside bullets: dark, not heavy */
+strong {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+a {
+  color: #0369a1;
+  text-decoration: none;
+}
+
+/* Compact tail sections (Mentoring, Education, Military Service, Languages) */
+h2:nth-last-of-type(-n + 4) {
+  margin-top: 8pt;
+}
+h2:nth-last-of-type(-n + 4) + ul,
+h2:nth-last-of-type(-n + 4) + p {
+  margin-bottom: 2pt;
+}
+h2:nth-last-of-type(-n + 4) + ul li {
+  margin-bottom: 1pt;
+}

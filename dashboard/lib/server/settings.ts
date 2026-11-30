@@ -1,0 +1,79 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { envWithLocal } from "./envLocal";
+import { CV_DIR, readTracker } from "./folders";
+import { aiSettings } from "./llm";
+import { readUserConfig, type UserConfig } from "./userConfig";
+
+export const MASTER_CV_PATH = path.join(CV_DIR, "Master_CV.md");
+export const MASTER_CV_EXAMPLE_PATH = path.join(CV_DIR, "Master_CV.example.md");
+const STYLE_CSS = path.join(CV_DIR, "style.css");
+
+/** ATS-safe PDF fonts offered in Profile & Settings, with their CSS stacks. */
+export const PDF_FONTS: Record<string, string> = {
+  Arial: `"Arial", "Helvetica Neue", sans-serif`,
+  Georgia: `Georgia, "Times New Roman", serif`,
+  "Times New Roman": `"Times New Roman", Times, serif`,
+  Verdana: `Verdana, Tahoma, sans-serif`,
+};
+
+/** "missing" | "template" (still the starter example) | "ok". */
+export function masterCvState(): "missing" | "template" | "ok" {
+  if (!fs.existsSync(MASTER_CV_PATH)) return "missing";
+  const text = fs.readFileSync(MASTER_CV_PATH, "utf8");
+  const example = fs.existsSync(MASTER_CV_EXAMPLE_PATH) ? fs.readFileSync(MASTER_CV_EXAMPLE_PATH, "utf8") : null;
+  if (text.trim().length < 200 || (example && text.trim() === example.trim()) || /\bYOUR NAME\b|\[Your Name\]/i.test(text)) return "template";
+  return "ok";
+}
+
+/** The 4-step setup checklist shown on Profile & Settings (and as the onboarding banner). */
+export function onboardingStatus(cfg: UserConfig = readUserConfig()) {
+  const steps = {
+    aiKey: aiSettings().hasKey,
+    masterCv: masterCvState() === "ok",
+    pastApplications: Object.keys(readTracker()).length > 0,
+    rolesAndSources: cfg.target_roles.length > 0 && cfg.job_sources.some((s) => s.enabled),
+  };
+  return { steps, complete: Object.values(steps).every(Boolean), masterCv: masterCvState() };
+}
+
+/** Write the chosen PDF font and size into ~/CV/style.css (the html/body font-family and the body font-size). */
+export function applyPdfStyle(pdf: UserConfig["pdf"]) {
+  let css = fs.readFileSync(STYLE_CSS, "utf8");
+  const stack = PDF_FONTS[pdf.font] ?? PDF_FONTS.Arial;
+  css = css.replace(/(html,\s*body\s*\{[^}]*?font-family:\s*)[^;]+;/, `$1${stack};`);
+  const size = Math.min(10, Math.max(8.5, Number(pdf.font_size_pt) || 9));
+  css = css.replace(/(\nbody\s*\{[^}]*?font-size:\s*)[\d.]+pt;/, `$1${size}pt;`);
+  fs.writeFileSync(STYLE_CSS, css);
+}
+
+/** Run a Python script in ~/CV that prints one JSON line (fetch_jobs.py --detect-source / --test-source, sync_gmail.py --test ...). */
+export function runPythonJson<T>(script: string, args: string[], timeoutMs = 120_000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn("python3", [path.join(CV_DIR, script), ...args], { cwd: CV_DIR, env: envWithLocal() });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => {
+      proc.kill();
+      reject(new Error(`${script} timed out.`));
+    }, timeoutMs);
+    proc.stdout.on("data", (d) => (out += d));
+    proc.stderr.on("data", (d) => (err += d));
+    proc.on("error", (e) => {
+      clearTimeout(timer);
+      reject(new Error(`Couldn't start python3: ${e.message}`));
+    });
+    proc.on("close", () => {
+      clearTimeout(timer);
+      const line = out.trim().split("\n").reverse().find((l) => l.trim().startsWith("{"));
+      try {
+        const data = JSON.parse(line ?? "");
+        if (data.error && data.ok !== true) reject(new Error(data.error));
+        else resolve(data as T);
+      } catch {
+        reject(new Error(err.trim().split("\n").pop() || `${script} returned no JSON.`));
+      }
+    });
+  });
+}
