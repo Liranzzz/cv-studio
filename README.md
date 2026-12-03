@@ -1,135 +1,100 @@
-# CV Studio ✈️
+# CV Studio `v1.2.0`
+**Local-First AI Job Triage, Tailored CV Generator & Application Radar**
 
-**Local-first AI job triage, tailored CVs and an application radar, running on your own machine with your own AI key.**
+CV Studio is a private, local-first workbench for job seekers. Instead of uploading your personal career history to a third-party cloud service, everything runs locally on your computer (`http://localhost:3333`).
 
-CV Studio scans the job boards you care about, shows the roles that match in one Daily Triage list, tailors your CV to each role from your real experience only, and keeps track of every application you send.
-
-**You don't need an AI API key or Gmail to start.** Out of the box, CV Studio runs in **Manual copy-paste mode**: it builds the complete tailoring prompt, you paste it into any free AI chat (ChatGPT, Claude, Gemini), and you paste the reply back. When you want one-click generation, connect a free Gemini or Groq key, a local Ollama model, your Claude Pro/Max plan through the Claude Code CLI, or any paid API key.
-
-### 🔒 100% local-first and private (BYOK)
-
-- **Your data stays in your folder.** Your CV, application history, API keys and generated PDFs live in `~/CV` on your computer. There's no CV Studio account, server or cloud database.
-- **AI calls go straight from your computer to the provider you choose:** Anthropic Claude, OpenAI, Google Gemini, OpenRouter, Groq, any OpenAI-compatible endpoint, your Claude Pro/Max plan via the Claude Code CLI, or **Ollama, which runs entirely offline**. In Manual mode, CV Studio makes no AI calls at all.
-- **Every application is filed automatically.** Each company you apply to gets its own folder (e.g. `Acme_Robotics/`) holding the job description, the tailored `CV.md` and the exported PDF. The application date is recorded in your tracker, so before a recruiter call you can reopen exactly what you sent.
-- **Telemetry is off by default.** If you opt in, it sends anonymous event counts only: no names, emails, CVs, companies or URLs.
+It scans dozens of company career boards, helps you filter relevant roles in a clean daily inbox, tailors ATS-friendly PDF resumes grounded strictly in your real experience, and tracks your applications without manual spreadsheets.
 
 ---
 
-## Who is this for?
+## 1. What It Does (The 4 Workspaces)
 
-**1. You're starting a job search.**
-Build one structured `Master_CV.md`: import your existing PDF or DOCX, or paste your CV text. Collect roles from company ATS boards, VC job boards and your job-alert emails into a single Daily Triage list. Then tailor a CV for each role in one click instead of sending the same generic resume everywhere.
+The dashboard is organized into **4 tabs**:
 
-**2. You're already mid-process.**
-Never lose track of which CV version went where. Every application gets its own folder, with the date it was sent recorded in your tracker. The **Applied Radar** tracks each application's status (Applied, Interviewing, Rejected, Offer), and a 180-day cooldown stops you from applying to the same company twice by accident. Optional email sync picks up recruiter replies, interview invites and rejections, so you don't have to maintain a spreadsheet.
+### 1. Daily Triage (Your Job Inbox)
+* **Automated Board Scanning:** Fetches open roles directly from public ATS APIs (Greenhouse, Lever, Comeet, Ashby, Workable) and tech communities, plus any job URL or text you add manually.
+* **Fast Filtering:** Review job descriptions side-by-side. Reject irrelevant roles with one click (they stay hidden across future scans), or promote promising roles into **CV Studio**.
 
-> **Location:** scans keep roles whose location mentions your **location filter** (Settings → Profile & Master CV → Advanced Options). It defaults to `Israel`, which also matches Israeli cities. Set it to e.g. `Berlin, Remote`, or leave it empty for anywhere. The built-in boards and community watchlists are mostly Israeli for now.
+### 2. CV Studio (Tailoring & PDF Export)
+* **Fact-Locked Tailoring:** Adapts your resume to a specific job description using **only** the roles, dates, and metrics in your `Master_CV.md` — never inventing experience.
+* **Clean ATS PDFs:** Exports crisp, reverse-chronological PDFs with 1-2 bolded quantified achievements per bullet.
+* **Optional Extras (Off by Default):** Check a box only when you want to generate a formal **Cover Letter** or a short 3-4 sentence **Personal Outreach Note** (for LinkedIn DM / recruiter email).
 
----
+### 3. Applied Radar (Pipeline & Cooldown Tracker)
+* **Draft vs. Applied Protection:** Generating a CV saves a **Draft** first so you never accidentally lock yourself out of a company before submitting. Once you mark a role **Applied**, a **180-day cooldown** prevents duplicate applications.
+* **Automatic Status Updates:** Tracks `Draft`, `Applied`, `Interviewing`, `Rejected`, and `Archived` statuses alongside the exact CV version sent.
 
-## ✨ What's inside
-
-| Workspace | What it does |
-|-----------|--------------|
-| **Daily Triage** | Run a scan by hand (and **Stop Scan ⏹** at any time, keeping the matches found so far), or schedule one daily or on weekdays. Scans company ATS boards (Greenhouse, Lever, Ashby, Workable, Comeet), VC job boards, careers pages and optional job-alert emails. Filters roles by your target titles, keywords and excluded companies, and skips any company you applied to in the last 180 days. Reject a role with one click (it won't come back), approve it to tailor a CV, or paste a job URL to add it yourself. |
-| **CV Studio** | Tailors your `Master_CV.md` to the job, then checks the result automatically (see the FAQ). Edit the Markdown side by side with an ATS-friendly PDF preview. Optionally generate a cover letter or recruiter note in your own voice. New users can click **Load Sample Job (Sandbox)** to try it on a fictional posting first. |
-| **Applied Radar** | Every submitted application with its date, status, CV version and cooldown. Optional Gmail or IMAP sync updates statuses from replies. |
-| **Settings** | Four sections: **Profile & Master CV** and **AI Engine** (the two essentials), then **Job Sources & Schedule** and **Advanced & PDF Styling** (optional). Rarely needed options sit under **Advanced Options ▾** in each section. |
-
----
-
-## ✅ Prerequisites
-
-- **macOS or Linux** (on Windows, use [WSL](https://learn.microsoft.com/windows/wsl/install))
-- **Git**, and on macOS **[Homebrew](https://brew.sh)**: `setup.sh` uses it to install anything missing (Node.js 20+, Python 3.10+, pandoc, poppler, pango)
-- On Linux, install those yourself first: `sudo apt install nodejs npm python3 python3-venv pandoc poppler-utils libpango-1.0-0 libpangoft2-1.0-0`
-- Python packages go into a private virtual environment (`~/CV/.venv`), never your system Python
-- **No AI key required.** Choose any one of these, and switch any time:
-  - **Manual copy-paste** (the default): free, no key, works with any AI chat
-  - **[Ollama](https://ollama.com):** free, local and offline (`ollama pull llama3.2`)
-  - **Free-tier keys:** [Google Gemini](https://aistudio.google.com/apikey) or [Groq](https://console.groq.com/keys)
-  - **Claude Pro/Max subscription:** via the [Claude Code CLI](https://github.com/anthropics/claude-code) (`claude -p`), no API key
-  - **Paid API keys:** Anthropic, OpenAI, OpenRouter, or any OpenAI-compatible endpoint
-- **No Gmail required.** Email sync is optional and off by default. If you turn it on, a Google or Microsoft **App Password** for IMAP doesn't expire, unlike Gmail sign-in tokens.
-
-## 🚀 Quickstart: two steps
-
-```bash
-git clone https://github.com/Liranzzz/cv-studio.git ~/CV
-cd ~/CV
-./setup.sh               # installs everything, creates your private files, opens the app
-```
-
-Start it again any time with `./start_dashboard.sh` (→ http://localhost:3333). If an earlier dashboard is still running on the port, it's restarted for you, and the browser opens as soon as the app is ready.
-
-Then complete the **two essential steps** (the card on the dashboard tracks them):
-
-1. **Add your Master CV.** Import a PDF or DOCX, or paste your CV. Include every role, project and metric: tailoring picks the most relevant parts for each job.
-2. **Set your Target Roles**, e.g. `Product Manager`, `Frontend Developer`, `Marketing Lead`. A job title must contain one of them to show up. They save as you type.
-
-Click **Run New Scan**. That's it.
-
-**Everything else is optional:**
-
-- **AI Engine.** You start in **Manual copy-paste mode**, which needs no key. For one-click generation, pick **Ollama** (free, offline: install [Ollama](https://ollama.com), run `ollama pull llama3.2`, then choose the model under **Refresh Local Models 🔄**), the Claude Code CLI, a free Gemini or Groq key, or any paid key. Then click **Test Connection**.
-- **Job sources.** 50+ company ATS boards are active out of the box. Paste any careers page URL to add a company, or import a [community watchlist](community_watchlists/).
-- **Gmail Inbox Sync.** Click **Connect Gmail** in Settings → Job Sources & Schedule to read job-alert emails and detect interview invites and rejections automatically.
-- **Scheduled Auto-Scan.** Under Job Sources & Schedule → Advanced Options, scan daily or on weekdays at a set time (launchd on macOS, cron on Linux). Your computer must be awake.
+### 4. Settings (2-Step Quick Setup)
+* Organized into a calm sidebar with **Advanced Options** tucked away until you need them:
+  1. **Profile & Master CV** *(Required)* — Upload your existing CV (PDF/DOCX/MD) to build `Master_CV.md` and set your **Target Roles**.
+  2. **AI Engine** *(Required — includes Free / No-Key modes)* — Choose how AI runs (see below).
+  3. **Job Sources & Schedule** *(Optional)* — Add custom company career URLs, connect email, or enable scheduled daily scans.
+  4. **Advanced & PDF Styling** *(Optional)* — Import past applications from CSV/folders, customize PDF fonts, or add writing voice examples.
 
 ---
 
-## 📁 Files you control (all git-ignored)
+## 2. How AI Is Used (Why It Helps & Why It Is Optional)
 
-| File | What it is |
-|------|------------|
-| `Master_CV.md` | Your complete career source of truth. CV Studio never adds facts that aren't in it. |
-| `CLAUDE.md` | Your tailoring rules, positioning and voice (used with every provider, despite the name). |
-| `user_config.json` | Identity, target roles, filters, job sources, email settings. |
-| `dashboard/.env.local` | AI provider settings, keys and optional IMAP password. `setup.sh` creates it from [`dashboard/.env.example`](dashboard/.env.example) (which documents every option), and Settings updates it. |
-| `_ats_watchlist.json` | The company ATS boards your scans check. It grows automatically as boards are discovered. |
-| `<Company>/` | One folder per application: `job_description.txt`, tailored CV, PDF, and optional cover letter or note. |
+### What works with ZERO AI and ZERO cost:
+* Scanning 40+ job boards, filtering by target roles and location, adding manual job links, exporting styled PDFs, and tracking applications in Applied Radar all run **100% locally without any AI**.
 
----
+### Where AI helps:
+* **CV Tailoring:** Reordering and phrasing your real bullet points from `Master_CV.md` to match each job description.
+* **Email Reply Classification:** Reading matched recruiter emails to detect interview invites or rejections.
 
-## ❓ FAQ
-
-**Does the AI invent experience or metrics?**
-It's designed not to, and every CV is checked in code after it's generated. Your `Master_CV.md` is a closed world. Without making any AI calls, CV Studio checks each tailored CV: section headings and role headers (`Company | Title | Dates`) must match the master exactly and in order; **every number in the CV must appear in the master** (`400K` = `400,000`, `three` = `3`); and bullets must keep their key metrics. If a check fails, the AI gets one corrective pass with the exact violations. Anything still wrong is shown to you as a warning before you send anything.
-
-**Do I need an AI API key?**
-No. In **Manual copy-paste mode**, approving a job creates its folder and job description, and CV Studio shows a **Manual AI Mode (Free)** panel. Click **Copy Full Tailoring Prompt 📋** (it includes your Master CV, your rules and the job), paste it into any AI chat, then paste the reply into **Paste AI Response & Render PDF ✨**. The pasted CV gets the same fact checks as a generated one. Importing your Master CV from a PDF or DOCX works the same way. Cover letters, outreach notes and email classification need a connected provider.
-
-**How much does it cost to run every day?**
-The software is free. Finding jobs uses **no AI tokens**: scanning, filtering, deduplication and the cooldown checks are plain local code. You only pay your AI provider when you generate something (a tailored CV, cover letter or note) or classify the inbox emails that pass a keyword pre-filter. Cost depends on the model: frontier models cost more per CV, and fast or small models (Gemini Flash, Groq, Claude Haiku) cost much less. **Manual mode, Ollama and the free tiers of Gemini and Groq cost nothing.** The Claude Code CLI uses your existing Claude subscription.
-
-**Do I need to connect Gmail?**
-No. Email sync is **off by default**, and ATS board scanning works completely on its own. If you turn it on (Settings → Job Sources & Schedule → **Connect Gmail**), it's used for two things: detecting replies for the Radar, which works with an IMAP App Password or Gmail sign-in (OAuth), and reading job-alert emails (LinkedIn, Glassdoor…) into Triage, which currently needs Gmail sign-in.
-
-**Which AI provider should I pick?**
-Any of them works. Claude and the GPT models give the strongest tailoring; with a Claude Pro or Max plan, the Claude Code CLI option uses it without an API key. Gemini and Groq are fast and have free tiers. OpenRouter gives you dozens of models with one key. Ollama keeps everything on your computer. Manual mode works with no account at all.
+### 4 Ways to Run AI (No Paid API Key Required):
+1. **No API Key — Manual Copy-Paste Mode (100% Free):** Click **Copy Full Tailoring Prompt** in CV Studio, paste it into your free web chat (ChatGPT, Claude, or Gemini), and paste the result back to render your PDF.
+2. **Free-Tier API Keys (No Credit Card Required):** Get a free API key in 30 seconds from **Google AI Studio (Gemini)** or **Groq** and paste it in **Settings -> AI Engine**.
+3. **Local Offline Models (Ollama):** Run open-source models (like `llama3.2` or `qwen2.5`) directly on your Mac with zero internet and zero API keys.
+4. **Paid API Keys or Claude Pro CLI:** Connect **Anthropic**, **OpenAI**, **OpenRouter**, or your local `claude -p` CLI.
 
 ---
 
-## 🧭 Product vision & roadmap
+## 3. Email Sync (Gmail / IMAP) — Optional & Why It Is Useful
 
-| Stage | What it is |
-|-------|------------|
-| **1. Now** | **Local-first, single-player AI job triage and CV Studio.** |
-| **2. Community watchlists** | Shared JSON presets of public ATS boards by domain and region in [`community_watchlists/`](community_watchlists/). Import one with `python3 fetch_jobs.py --import-watchlist <file>`, or extend one with a pull request. *Started:* two Israeli presets are included. Job locations are configurable, so presets for other regions are welcome. |
-| **3. Privacy-preserving federated job pool** | Opt-in sharing of **public job metadata and URLs only**, never CVs or application history. Each user's machine filters the shared pool locally. |
-| **4. Direct channel for recruiters and hiring managers** | Verified job postings from employers, delivered only to candidates whose local AI finds a strong match. Relevant roles reach you, and recruiter spam doesn't. |
+Connecting your email is **completely optional** — all job board scrapers work without it.
+
+### Why connect it?
+* **Auto-Detect Replies in Applied Radar:** Scans recent emails from companies you applied to and automatically updates their status when an **Application Confirmation**, **Interview Invite**, or **Rejection** arrives.
+* **Job Alert Ingestion:** Pulls job links from recruiter alert emails directly into Daily Triage.
+
+### Two Ways to Connect (Settings -> Job Sources & Schedule):
+1. **IMAP with a Google App Password (Recommended — Never Expires):** Uses read-only IMAP (`imap.gmail.com`) with a 16-character Google App Password. Unlike OAuth test tokens, it never expires after 7 days.
+2. **Gmail OAuth:** Connects directly via local Google OAuth credentials.
 
 ---
 
-## 💬 Feedback & ideas
+## 4. Button & Feature Guide (No Surprises)
 
-Found a bug, or have an idea? I'd love to hear it:
+* **`Run New Scan` / `Stop Scan`:** Scans your enabled job boards for roles matching your Target Roles and Location Filter. While running, the button turns into a red **Stop Scan** button that safely stops the scan and keeps every job already found.
+* **`Approve & Generate CV` (in Triage):** Creates a company folder (`<Company>/`), saves the job description, and opens the role in **CV Studio** as a **Draft**.
+* **`Mark as Applied` (in CV Studio):** Stamps today as your application date, moves the company to **Applied Radar**, and starts the **180-day cooldown** clock.
+* **`Edit JD` & `Regenerate CV`:** Lets you paste or fix a job description (e.g., from behind a login wall) and re-generate your CV without losing your application history.
+* **`Load Sample Job (Sandbox)`:** Creates a fictional sample job (`Sandbox_Northwind_Labs/`) so you can test CV tailoring safely and delete it afterward.
+* **`Sync Gmail`:** Runs a two-stage check (free local keyword filter first, AI classification only on matched recruiter emails) and updates statuses in Applied Radar.
 
-- **GitHub:** [open an issue](https://github.com/Liranzzz/cv-studio/issues)
-- **Email:** [liranzzz@gmail.com](mailto:liranzzz@gmail.com?subject=CV%20Studio%20Feedback)
+---
 
-You can also use the **Feedback & Ideas** links at the bottom of the app.
+## 5. Quickstart (3 Minutes)
 
-## License
+### Prerequisites
+* **macOS** (with [Homebrew](https://brew.sh) recommended) or **Linux**
+* **Node.js 20+** and **Python 3.10+** *(on macOS, `./setup.sh` automatically installs missing tools and creates an isolated `.venv`)*
 
-[MIT](LICENSE)
+### Install & Launch
+    git clone https://github.com/Liranzzz/cv-studio.git ~/CV
+    cd ~/CV
+    ./setup.sh
+
+`./setup.sh` creates your private local config files, sets up `.venv`, installs dashboard dependencies, and opens **http://localhost:3333** automatically.
+
+To start the dashboard any time later:
+    ./start_dashboard.sh
+
+---
+
+## 6. Privacy, Cost & License
+
+* **100% Local & Git-Ignored Personal Data:** `Master_CV.md`, `CLAUDE.md`, `user_config.json`, `dashboard/.env.local`, and all `<Company>/` folders stay strictly on your disk and are excluded from Git.
+* **Cost:** Free & Open Source (**MIT License**). You pay $0 in Manual/Ollama/Free-Tier modes, or pennies per CV if using paid API keys.
+* **Feedback & Ideas:** Click **Feedback & Ideas** in the app header/footer or open an issue on [GitHub Issues](https://github.com/Liranzzz/cv-studio/issues).
