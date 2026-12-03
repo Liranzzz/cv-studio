@@ -3,12 +3,15 @@
  *  a) the "## " section headings match Master_CV.md exactly, in order
  *  b) every role header ("### Company | Title | Dates") is kept verbatim, in order, none dropped or added
  *  c) every number in the tailored CV exists in the master (400K = 400,000; 1.5M = 1.5 million; "three" = 3)
- *  d) experience bullets still carry their **bold** metric / outcome
+ *  d) experience bullets, and bullets under an Achievements / Highlights section, carry a **bold** metric / outcome
  */
 
 export type CvSkeleton = { headings: string[]; roles: string[] };
 
 const ROLE_RE = /^###\s+(.+\|.+\|.*\b(?:19|20)\d{2}\b.*)$/;
+
+/** A "## " section whose bullets are synthesized per job and must be bolded, e.g. "KEY ACHIEVEMENTS", "Selected Highlights". */
+export const ACHIEVEMENTS_RE = /achievement|highlight/i;
 
 /** The locked skeleton: top-level "## " headings and role header lines, in document order. */
 export function cvSkeleton(md: string): CvSkeleton {
@@ -66,13 +69,18 @@ export function ungroundedNumbers(master: string, generated: string): string[] {
   return [...bad];
 }
 
-/** Bullets inside role sections that lost their **bold** highlight. */
+/** Bullets inside role sections, or under an Achievements / Highlights "## " section, that lack a **bold** highlight. */
 export function bulletsWithoutBold(generated: string): string[] {
   const missing: string[] = [];
   let inRole = false;
+  let inAchievements = false;
   for (const line of stripComments(generated).split("\n")) {
-    if (/^#{1,3}\s/.test(line)) inRole = ROLE_RE.test(line.trimEnd());
-    else if (inRole && /^\s*[-*+]\s+\S/.test(line) && !/\*\*[^*]+\*\*/.test(line)) missing.push(line.trim().replace(/^[-*+]\s+/, "").slice(0, 90));
+    if (/^#\s/.test(line)) inRole = inAchievements = false;
+    else if (/^##\s/.test(line)) {
+      inRole = false;
+      inAchievements = ACHIEVEMENTS_RE.test(line);
+    } else if (/^###\s/.test(line)) inRole = ROLE_RE.test(line.trimEnd()); // a ### sub-heading stays inside its ## section
+    else if ((inRole || inAchievements) && /^\s*[-*+]\s+\S/.test(line) && !/\*\*[^*]+\*\*/.test(line)) missing.push(line.trim().replace(/^[-*+]\s+/, "").slice(0, 90));
   }
   return missing;
 }
@@ -102,6 +110,6 @@ export function validateTailoredCv(masterMd: string, generatedMd: string): CvVal
   const numbers = ungroundedNumbers(masterMd, generatedMd);
   if (numbers.length) violations.push(`Numbers that do not appear in the master CV (remove them or use the master's exact figures): ${numbers.join(", ")}.`);
   const unbolded = bulletsWithoutBold(generatedMd);
-  if (unbolded.length) violations.push(`Experience bullets missing their **bold** key metric/outcome: ${unbolded.map((b) => `"${b}"`).join("; ")}.`);
+  if (unbolded.length) violations.push(`Experience / achievement bullets missing their **bold** key metric/outcome: ${unbolded.map((b) => `"${b}"`).join("; ")}.`);
   return { ok: violations.length === 0, violations };
 }

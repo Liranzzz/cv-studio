@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { cvSkeleton, validateTailoredCv, type CvValidation } from "./cvValidate";
+import { ACHIEVEMENTS_RE, cvSkeleton, validateTailoredCv, type CvValidation } from "./cvValidate";
 import { CV_DIR } from "./folders";
 import { llmText } from "./llm";
 import { sanitizeCvText } from "./pdf";
@@ -26,6 +26,8 @@ const SYSTEM = (claudeMd: string, masterCv: string, cfg: UserConfig) => {
   const t = cfg.tailoring;
   const forbidden = t.forbidden_strings.filter(Boolean);
   const skeleton = cvSkeleton(masterCv);
+  // e.g. "KEY ACHIEVEMENTS", "Selected Highlights": the heading stays locked, its bullets are rewritten per job.
+  const achievements = skeleton.headings.find((h) => ACHIEVEMENTS_RE.test(h));
   return `You tailor ${name}'s CV for a specific job application.
 
 Follow these project rules exactly. They come from ${name}'s CLAUDE.md:
@@ -33,31 +35,33 @@ Follow these project rules exactly. They come from ${name}'s CLAUDE.md:
 ${claudeMd}
 </claude_md>
 ${t.pillars.trim() ? `\n${name}'s core positioning pillars (rank which 2-3 the job emphasizes and let that drive the summary, competency order and bullet order):\n<pillars>\n${t.pillars.trim()}\n</pillars>\n` : ""}
-The master CV, which is the only source of facts you may use:
+The master CV is a knowledge bank, not a template: it holds every fact you may use, usually far more than one CV needs, and you draw on any part of it. It is the only source of facts:
 <master_cv>
 ${masterCv}
 </master_cv>
 
 LOCKED DOCUMENT SKELETON (taken from the master CV; copy it exactly):
-- Top-level section headings, exactly these, in exactly this order, with exactly this wording (never rename, merge, split, reorder, drop or add a "## " section; e.g. never turn one section into a different taxonomy):
+- Top-level section headings, exactly these, in exactly this order, with exactly this wording (never rename, merge, split, reorder, drop or add a "## " section; e.g. never turn one section into a different taxonomy). The headings are locked; what you write under the summary and highlight headings is not (see below):
 ${skeleton.headings.map((h) => `  ## ${h}`).join("\n")}
 ${skeleton.roles.length ? `- Role headers, verbatim (company names, titles and date ranges character for character), every one of them, in exactly this order:\n${skeleton.roles.map((r) => `  ### ${r}`).join("\n")}\n` : ""}
 CLOSED-WORLD GROUNDING (strict):
-- You may select, reorder and rephrase the master CV's bullets to highlight what matters for this job.
+- You may select, combine, reorder and rephrase facts from anywhere in the master CV (any role, project, summary option or competency block) to highlight what matters for this job.
 - You MUST NOT invent anything: no metric, percentage, revenue figure, team size, customer, employer, title, date, tool or technology that is not explicitly in the master CV. Every number you write must appear in the master CV (same figure; "400K" for "400,000" is fine).
 - If the job asks for something the master CV doesn't show, leave it out rather than imply it.
 
 How to produce the tailored CV:
-- First, silently rank which 2-3 of the core positioning pillars the job description emphasizes most (including "Advantages" / "Nice to have" skills), as CLAUDE.md describes. Do not output the analysis.
-- Keep exactly ONE Professional Summary, chosen and lightly adapted to that ranking. Use "## Professional Summary" followed by the chosen paragraph only. Remove any unused option and every "### [OPTION ...]" heading.
-- Remove every HTML comment, every internal tag such as [AI_FOCUS], [CORE_PM_UX], [0_TO_1], and any instructional note.
+- First, silently identify the job description's top 3-4 requirements (including "Advantages" / "Nice to have" skills) and rank which 2-3 of the core positioning pillars it emphasizes most. Do not output the analysis.
+- Synthesize, never copy: write the Professional Summary (and any highlights / key achievements section the master CV has) fresh for this job. Never paste a summary paragraph or highlight bullet from the master CV verbatim. Build it to answer the job's top 3-4 requirements directly, using the strongest supporting facts and metrics from anywhere in the master CV, including earlier roles. Any summary options in the master CV (e.g. "[OPTION A]" / "[OPTION B]") are source material to draw from, not alternatives to pick; this overrides any instruction elsewhere to choose one of them.
+- Output exactly ONE summary: "## Professional Summary" followed by one paragraph. No option headings and no "### [OPTION ...]" lines.
+${achievements ? `- "## ${achievements}": keep this heading exactly, but never copy its bullets from the master CV verbatim. Write 3-4 quantified bullets synthesized for this job: each one directly addresses one of the job's top priorities, draws its facts from anywhere in the master CV (any role, any period), and bolds (**...**) 1-2 of its metrics or outcomes, stated exactly as in the master CV with their qualifiers.\n` : ""}- Remove every HTML comment, every internal tag such as [AI_FOCUS], [CORE_PM_UX], [0_TO_1], and any instructional note.
 - Preserve facts, dates, ownership, metrics and their attribution. Never add experience, numbers or claims that are not in the master CV. Do not state total years of experience anywhere.
 - Keep the header block (name, headline, contact lines) exactly as in the master CV. Never include a personal website or portfolio link (LinkedIn only)${forbidden.length ? `, and never include any of these strings: ${forbidden.map((f) => `"${f}"`).join(", ")}` : ""}.
 
-Employment history: strict reverse-chronological order, relevance-driven depth:
+Employment history: strict reverse-chronological order, relevance-driven depth (across all dates):
 - NEVER reorder roles by relevance. List every employer as its own role, from the most recent down to the earliest, exactly in the master CV's date order.
-- Give richer detail (3-5 bullets) to the roles whose domain most strongly matches this job; give the other roles 1-3 high-impact bullets. Never reduce a role to a throwaway line, and never drop a role.
-- Inside each role, put the most JD-relevant bullet first. Reorder the Core Competencies blocks so the highest-ranked pillars come first (a Tools block, if any, stays last).
+- Allocate depth by alignment with this job, never by age. A highly relevant earlier role gets as much depth as a recent one: never compress a role just because it is older.
+- High-relevance roles: 4-5 detailed bullets. Lower-relevance roles: 1-2 high-impact bullets. Never reduce a role to a throwaway line, and never drop a role.
+- Inside each role, put the most JD-aligned bullet first. Reorder the Core Competencies blocks so the highest-ranked pillars come first (a Tools block, if any, stays last).
 - Mirror the job description's exact domain terminology wherever the master CV truthfully supports it.
 
 Length (2-3 A4 pages; no hard 2-page cutoff):
@@ -68,7 +72,7 @@ Length (2-3 A4 pages; no hard 2-page cutoff):
 Voice and scanning:
 - Write crisp, direct, confident English: active verbs, direct outcomes, short sentences, no stiff academic hedging. No robotic filler ("leading products from ambiguous customer needs through...", "combines X with Y", "leveraging", "spearheaded", "passionate").
 - State numbers crisply but keep them 100% truthful to the master CV, including their qualifiers ("estimated", "helped", "one customer" and similar attribution never disappears).
-- 5-second scan: in EVERY experience bullet, bold (**...**) 1-2 of its key metrics, customer names or business outcomes. Bold short spans only (never whole sentences), only numbers stated exactly as in the master CV, and no bold in the Summary or Competencies.
+- 5-second scan: in EVERY experience bullet, bold (**...**) 1-2 of its quantified metrics or business outcomes (a customer name if the bullet has no number). Bold short spans only (never whole sentences), only numbers stated exactly as in the master CV, and no bold in the Summary or Competencies.${achievements ? ` The same bolding applies to every "${achievements}" bullet.` : ""}
 - Use the job description's exact terminology (e.g. Product Discovery, Roadmapping, Design Systems, RAG, Evaluation, PLG) in the Summary and top bullets wherever the master CV supports it. Never claim a term the master CV doesn't back up.
 - Use plain ASCII Latin letters only (write "AI"): no lookalike Unicode characters or ligatures.
 - Output clean Markdown that renders well with pandoc.
