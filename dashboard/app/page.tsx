@@ -28,6 +28,7 @@ export default function Home() {
   const [selection, setSelection] = useState<Selection>(null);
   const [scanning, setScanning] = useState(false);
   const [scanLog, setScanLog] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
   const [toast, setToast] = useState<{ job: Job } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [rejected, setRejected] = useState<RejectedJob[]>([]);
@@ -89,7 +90,20 @@ export default function Home() {
       setScanLog((log) => (log ?? "") + `\n${(e as Error).message}\n`);
     } finally {
       setScanning(false);
+      setStopping(false);
       await Promise.all([loadCandidates(), loadFolders(), loadRejected()]);
+    }
+  }
+
+  /** Stop Scan: SIGTERM to fetch_jobs.py, which saves the matches found so far; the stream then ends and the list refreshes. */
+  async function stopScan() {
+    setStopping(true);
+    setScanLog((log) => (log ?? "") + "\n⏹ Stopping… keeping the matches found so far.\n");
+    try {
+      await api("/api/scan/stop", { method: "POST" });
+    } catch (e) {
+      setStopping(false);
+      setScanLog((log) => (log ?? "") + `${(e as Error).message}\n`);
     }
   }
 
@@ -216,6 +230,7 @@ export default function Home() {
     { id: "settings", label: "Settings", icon: Settings },
   ];
   // New user (no real Master CV yet): highlight Profile & Settings and show the setup banner.
+  const noRoles = Boolean(appConfig && !appConfig.onboarding.steps.targetRoles);
   const needsSetup = Boolean(appConfig && !appConfig.onboarding.complete && appConfig.onboarding.masterCv !== "ok");
   const feedbackUrl = appConfig?.feedbackRepoUrl
     ? `${appConfig.feedbackRepoUrl}/issues/new?${new URLSearchParams({
@@ -330,11 +345,40 @@ export default function Home() {
                 <Terminal className="size-4" /> Hide log
               </Button>
             )}
-            <Button variant="primary" onClick={runScan} disabled={scanning}>
-              {scanning ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-              {scanning ? "Scanning…" : "Run New Scan"}
-            </Button>
+            {scanning ? (
+              <>
+                <Button variant="secondary" disabled>
+                  <Loader2 className="size-4 animate-spin" /> {stopping ? "Stopping…" : "Scanning…"}
+                </Button>
+                <Button variant="danger" onClick={stopScan} disabled={stopping} title="Stop the scan and keep the matches found so far">
+                  Stop Scan ⏹
+                </Button>
+              </>
+            ) : noRoles ? (
+              <Button variant="primary" onClick={() => openSettingsAt("settings-profile:target-roles")} title="Scans match job titles against your target roles">
+                Set Target Roles to Start Scanning <ArrowRight className="size-4" />
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={runScan}>
+                <RefreshCw className="size-4" /> Run New Scan
+              </Button>
+            )}
           </div>
+          {appConfig && (
+            <p className="-mt-2 mb-4 text-xs text-slate-500">
+              Sources: {appConfig.onboarding.atsBoards} ATS boards ·{" "}
+              {appConfig.onboarding.email.connected ? (
+                <>Gmail Inbox Sync: connected</>
+              ) : (
+                <>
+                  Gmail Inbox Sync (Optional): Not Connected —{" "}
+                  <button onClick={() => openSettingsAt("settings-sources:gmail")} className="font-medium text-sky-700 hover:underline">
+                    Connect Gmail
+                  </button>
+                </>
+              )}
+            </p>
+          )}
           {scanLog !== null && (
             <pre ref={logRef} className="mb-4 max-h-48 overflow-y-auto rounded-lg bg-slate-900 p-3 font-mono text-xs leading-relaxed text-slate-200">
               {scanLog || "Starting fetch_jobs.py…"}
@@ -358,6 +402,10 @@ export default function Home() {
             hasScanned={Boolean(data.generatedAt)}
             scanning={scanning}
             onRunScan={runScan}
+            onboarding={appConfig?.onboarding ?? null}
+            onSetup={() => openSettingsAt(appConfig?.onboarding.steps.masterCv ? "settings-profile:target-roles" : "settings-profile:master-cv")}
+            onSandbox={loadSampleJob}
+            sampleBusy={sampleBusy}
           />
           </>
         ) : tab === "studio" ? (

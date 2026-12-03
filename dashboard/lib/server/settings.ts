@@ -6,6 +6,7 @@ import { envWithLocal, readEnvLocal } from "./envLocal";
 import { CV_DIR, readTracker } from "./folders";
 import { aiSettings } from "./llm";
 import { readUserConfig, type UserConfig } from "./userConfig";
+import { pythonBin } from "./python";
 
 export const MASTER_CV_PATH = path.join(CV_DIR, "Master_CV.md");
 export const MASTER_CV_EXAMPLE_PATH = path.join(CV_DIR, "Master_CV.example.md");
@@ -38,17 +39,37 @@ export function emailConnected(cfg: UserConfig = readUserConfig()) {
   return fs.existsSync(path.join(os.homedir(), ".gmail-mcp", "credentials.json"));
 }
 
-/** The 4-step setup checklist shown on the main view (until done or dismissed) and on Profile & Settings. */
+/** ATS boards a scan will query: harvested/seeded boards in _ats_watchlist.json not disabled, plus enabled custom ATS sources. */
+export function activeBoardCount(cfg: UserConfig = readUserConfig()) {
+  let boards: { ats: string; slug: string }[] = [];
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(CV_DIR, "_ats_watchlist.json"), "utf8"));
+    boards = Array.isArray(data) ? data : (data.companies ?? []);
+  } catch {
+    /* first scan seeds it */
+  }
+  const disabled = new Set(cfg.job_sources.filter((s) => !s.enabled).map((s) => s.id.toLowerCase()));
+  const ids = new Set(boards.map((b) => `${b.ats}:${String(b.slug).toLowerCase()}`).filter((id) => !disabled.has(id)));
+  for (const s of cfg.job_sources) if (s.enabled && s.slug && ["greenhouse", "lever", "ashby", "workable", "comeet"].includes(s.type)) ids.add(s.id.toLowerCase());
+  return ids.size;
+}
+
+/**
+ * Essential setup is just 2 steps (Master CV, target roles): everything else is optional. AI always works (Manual
+ * copy-paste mode needs no key) and job boards work without email. The extra fields feed Settings' status badges.
+ */
 export function onboardingStatus(cfg: UserConfig = readUserConfig()) {
-  const steps = {
-    aiKey: aiSettings().hasKey,
-    masterCv: masterCvState() === "ok",
-    // The starter config already lists PM roles, so "configured" also needs the user's own name.
-    searchProfile: Boolean(cfg.full_name.trim()) && cfg.target_roles.length > 0,
-    // Built-in boards are presets; a source counts once the user adds a company board / careers page or connects email.
-    firstSource: cfg.job_sources.some((s) => s.enabled && !s.builtin) || emailConnected(cfg),
+  const ai = aiSettings();
+  const steps = { masterCv: masterCvState() === "ok", targetRoles: cfg.target_roles.length > 0 };
+  return {
+    steps,
+    complete: Object.values(steps).every(Boolean),
+    masterCv: masterCvState(),
+    ai: { connected: ai.hasKey && ai.provider !== "manual", manual: ai.provider === "manual" || !ai.hasKey, label: ai.label },
+    email: { enabled: cfg.email_enabled, connected: emailConnected(cfg) },
+    atsBoards: activeBoardCount(cfg),
+    hasTracker: Object.keys(readTracker()).length > 0,
   };
-  return { steps, complete: Object.values(steps).every(Boolean), masterCv: masterCvState(), hasTracker: Object.keys(readTracker()).length > 0 };
 }
 
 /** Write the chosen PDF font and size into ~/CV/style.css (the html/body font-family and the body font-size). */
@@ -64,7 +85,7 @@ export function applyPdfStyle(pdf: UserConfig["pdf"]) {
 /** Run a Python script in ~/CV that prints one JSON line (fetch_jobs.py --detect-source / --test-source, sync_gmail.py --test ...). */
 export function runPythonJson<T>(script: string, args: string[], timeoutMs = 120_000): Promise<T> {
   return new Promise((resolve, reject) => {
-    const proc = spawn("python3", [path.join(CV_DIR, script), ...args], { cwd: CV_DIR, env: envWithLocal() });
+    const proc = spawn(pythonBin(), [path.join(CV_DIR, script), ...args], { cwd: CV_DIR, env: envWithLocal() });
     let out = "";
     let err = "";
     const timer = setTimeout(() => {

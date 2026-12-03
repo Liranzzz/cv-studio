@@ -1,39 +1,48 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { CV_DIR } from "@/lib/server/folders";
+import { envWithLocal } from "@/lib/server/envLocal";
+import { currentScan, setCurrentScan } from "@/lib/server/scan";
+import { pythonBin } from "@/lib/server/python";
 
-let running = false; // one scan at a time
-
-/** Runs `python3 ~/CV/fetch_jobs.py` and streams its output to the browser as plain text. */
+/** Runs fetch_jobs.py (one scan at a time) and streams its output to the browser as plain text. */
 export async function POST() {
-  if (running) return new Response("A scan is already running.\n", { status: 409 });
-  running = true;
+  if (currentScan()) return new Response("A scan is already running.\n", { status: 409 });
 
-  const proc = spawn("python3", [path.join(CV_DIR, "fetch_jobs.py")], {
+  const proc = spawn(pythonBin(), [path.join(CV_DIR, "fetch_jobs.py")], {
     cwd: CV_DIR,
-    env: { ...process.env, PYTHONUNBUFFERED: "1" }, // print progress as it happens, not at exit
+    env: { ...envWithLocal(), PYTHONUNBUFFERED: "1" }, // print progress as it happens, not at exit
   });
+  setCurrentScan(proc);
 
+  let open = true; // the browser may disconnect mid-scan; never write to a closed stream
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const enc = new TextEncoder();
-      const send = (chunk: Buffer | string) => controller.enqueue(typeof chunk === "string" ? enc.encode(chunk) : chunk);
+      const send = (chunk: Buffer | string) => {
+        if (open) controller.enqueue(typeof chunk === "string" ? enc.encode(chunk) : chunk);
+      };
+      const close = () => {
+        if (open) controller.close();
+        open = false;
+      };
       proc.stdout.on("data", send);
       proc.stderr.on("data", send);
       proc.on("error", (err) => {
-        running = false;
+        setCurrentScan(null);
         send(`\nFailed to start scan: ${err.message}\n`);
-        controller.close();
+        close();
       });
-      proc.on("close", (code) => {
-        running = false;
-        send(`\n[scan exited with code ${code}]\n`);
-        controller.close();
+      proc.on("close", (code, signal) => {
+        setCurrentScan(null);
+        send(signal ? `\n[scan stopped (${signal})]\n` : `\n[scan exited with code ${code}]\n`);
+        close();
       });
     },
     cancel() {
-      proc.kill();
-      running = false;
+      open = false;
+      // The browser went away (tab closed / reload): stop gracefully so the jobs found so far are saved.
+      if (proc.exitCode === null) proc.kill("SIGTERM");
     },
   });
 

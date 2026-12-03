@@ -35,6 +35,8 @@ import json
 import time
 import base64
 import contextlib
+import signal
+import threading
 import html as html_lib
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
@@ -76,27 +78,6 @@ HEADERS = {
 }
 JSON_HEADERS = {**HEADERS, "Accept": "application/json"}
 
-TARGET_TITLE_KEYWORDS = [
-    "product manager",
-    "product lead",
-    "head of product",
-    "group pm",
-    "principal pm",
-    "staff pm",
-]
-
-EXCLUDED_COMPANIES = {
-    "monday", "monday.com", "palo alto", "palo alto networks", "wix",
-    "microsoft", "google", "meta", "nvidia", "check point", "checkpoint",
-    "sentinelone", "akamai", "servicenow", "applied materials", "walkme", "sap"
-}
-
-EXCLUDED_TITLE_KEYWORDS = [
-    "gaming", "casino", "poker", "slots", "game designer", "unity", "unreal",
-    "hardware", "silicon", "asic", "fpga", "firmware", "embedded",
-    "product marketing", "pmm", "project manager", "program manager"
-]
-
 # Pages that load fine (HTTP 200) but describe a closed, expired or missing job.
 DEAD_PAGE_MARKERS = [
     "no longer accepting applications",      # LinkedIn closed job
@@ -129,9 +110,23 @@ GETRO_BOARDS = [
 ]
 PITANGO_URL = "https://jobs.pitango.co"
 
-# user_config.json overrides (cv_config.DEFAULTS mirror the lists above, so a missing file changes nothing).
+# What to look for comes only from user_config.json (Settings): target roles, negative keywords, excluded companies, location.
 _CFG = cv_config.load_user_config()
-TARGET_TITLE_KEYWORDS = [k.strip().lower() for k in (_CFG.get("target_roles") or TARGET_TITLE_KEYWORDS) if k and k.strip()]
+# No target roles means nothing to look for (the dashboard asks for them before scanning); never fall back to PM titles.
+TARGET_TITLE_KEYWORDS = [k.strip().lower() for k in (_CFG.get("target_roles") or []) if k and k.strip()]
+
+
+def _location_terms(value) -> list | None:
+    """location_filter -> lowercase terms a job's location must contain. "" = no filter (anywhere).
+    Comma-separated, e.g. "Berlin, Remote". "Israel" also matches Israeli cities (ISRAEL_LOCATIONS)."""
+    terms = [t.strip().lower() for t in re.split(r"[,;\n]", str(value or "")) if t.strip()]
+    if not terms:
+        return None
+    return list(dict.fromkeys(terms + (ISRAEL_LOCATIONS if "israel" in terms else [])))
+
+
+LOCATION_TERMS = _location_terms(_CFG.get("location_filter", "Israel"))
+FILTERS_ISRAEL = LOCATION_TERMS is not None and "israel" in LOCATION_TERMS
 EXCLUDED_TITLE_KEYWORDS = [k.strip().lower() for k in (_CFG.get("negative_keywords") or []) if k and k.strip()]
 EXCLUDED_COMPANIES = {c.strip().lower() for c in (_CFG.get("excluded_companies") or []) if c and c.strip()}
 GMAIL_ALERTS_LABEL = (_CFG.get("gmail_alerts_label") or "Jobs_Alerts").strip()
@@ -160,6 +155,16 @@ SEED_WATCHLIST = [
     ]],
     {"company": "REAL", "ats": "workable", "slug": "real-dev-inc"},
 ]
+
+# Set by SIGTERM (the dashboard's "Stop Scan"): every stage stops early, and the jobs found so far are still saved.
+STOP = threading.Event()
+
+
+def _request_stop(signum, frame):
+    STOP.set()
+    print("\nStop requested: finishing with the jobs found so far…", flush=True)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)  # a second SIGTERM ends the process immediately
+
 
 # Jobs dropped during fetching, with the reason; written to candidates.json so nothing vanishes silently.
 SKIPPED = []
@@ -331,9 +336,12 @@ def title_matches(title: str) -> bool:
     return any(kw in t for kw in TARGET_TITLE_KEYWORDS) and not any(bad in t for bad in EXCLUDED_TITLE_KEYWORDS)
 
 
-def in_israel(text: str) -> bool:
+def location_matches(text: str) -> bool:
+    """True when the job location fits the user's location_filter (always true with no filter)."""
+    if LOCATION_TERMS is None:
+        return True
     t = (text or "").lower()
-    return any(loc in t for loc in ISRAEL_LOCATIONS)
+    return any(loc in t for loc in LOCATION_TERMS)
 
 
 def html_to_text(fragment: str) -> str:
@@ -509,7 +517,7 @@ def fetch_greenhouse(e: dict) -> list:
     out = []
     for j in r.json().get("jobs", []):
         loc = " / ".join(filter(None, [(j.get("location") or {}).get("name", "")] + [o.get("name", "") for o in j.get("offices", [])]))
-        if title_matches(j.get("title", "")) and in_israel(loc):
+        if title_matches(j.get("title", "")) and location_matches(loc):
             company = j.get("company_name") or e["company"]
             out.append(_record(company, j["title"], j["absolute_url"], f"Greenhouse ({e['slug']})", loc,
                                j.get("first_published") or j.get("updated_at"), html_to_text(j.get("content", ""))))
@@ -524,7 +532,7 @@ def fetch_ashby(e: dict) -> list:
         locs = [j.get("location") or ""] + [s.get("location", "") for s in j.get("secondaryLocations") or []]
         address = json.dumps(j.get("address") or {})
         loc = " / ".join(filter(None, locs))
-        if j.get("isListed", True) and title_matches(j.get("title", "")) and (in_israel(loc) or in_israel(address)):
+        if j.get("isListed", True) and title_matches(j.get("title", "")) and (location_matches(loc) or location_matches(address)):
             out.append(_record(e["company"], j["title"], j["jobUrl"], f"Ashby ({e['slug']})", loc,
                                j.get("publishedAt"), j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml", ""))))
     return out
@@ -537,7 +545,7 @@ def fetch_lever(e: dict) -> list:
     for j in r.json():
         cats = j.get("categories") or {}
         loc = " / ".join(cats.get("allLocations") or [cats.get("location") or ""])
-        if title_matches(j.get("text", "")) and in_israel(loc):
+        if title_matches(j.get("text", "")) and location_matches(loc):
             lists = "\n\n".join(f"{l.get('text', '')}\n{html_to_text(l.get('content', ''))}" for l in j.get("lists") or [])
             text = "\n\n".join(filter(None, [j.get("descriptionPlain", ""), lists, j.get("additionalPlain", "")]))
             out.append(_record(e["company"], j["text"], j["hostedUrl"], f"Lever ({e['slug']})", loc, j.get("createdAt"), text))
@@ -566,7 +574,7 @@ def fetch_comeet(e: dict) -> list:
     for j in r.json():
         loc_obj = j.get("location") or {}
         loc = ", ".join(filter(None, [loc_obj.get("name"), loc_obj.get("city"), loc_obj.get("country")]))
-        if title_matches(j.get("name", "")) and (in_israel(loc) or (loc_obj.get("country") or "").upper() == "IL"):
+        if title_matches(j.get("name", "")) and (location_matches(loc) or (FILTERS_ISRAEL and (loc_obj.get("country") or "").upper() == "IL")):
             text = "\n\n".join(f"{d.get('name', '')}\n{html_to_text(d.get('value') or '')}" for d in j.get("details") or [])
             out.append(_record(j.get("company_name") or e["company"], j["name"], j.get("url_active_page") or j.get("url_comeet_hosted_page"),
                                f"Comeet ({e['slug']})", loc, j.get("time_updated"), text))
@@ -587,7 +595,7 @@ def fetch_workable(e: dict) -> list:
     for j in r.json().get("results", []):
         loc_obj = j.get("location") or {}
         loc = ", ".join(filter(None, [loc_obj.get("city"), loc_obj.get("region"), loc_obj.get("country")]))
-        if not (title_matches(j.get("title", "")) and in_israel(loc + " " + json.dumps(j.get("locations") or []))):
+        if not (title_matches(j.get("title", "")) and location_matches(loc + " " + json.dumps(j.get("locations") or []))):
             continue
         url = f"https://apply.workable.com/{e['slug']}/j/{j['shortcode']}/"
         text = ""
@@ -616,6 +624,8 @@ def fetch_all_ats(watchlist: list, cooldowns: dict) -> list:
     print(f"Querying {len(active)} company ATS boards ({STATS['ats_boards_skipped_cooldown']} skipped by the 180-day cooldown)...")
 
     def run(e):
+        if STOP.is_set():
+            return []
         try:
             return ATS_FETCHERS[e["ats"]](e)
         except Exception as ex:
@@ -627,6 +637,8 @@ def fetch_all_ats(watchlist: list, cooldowns: dict) -> list:
             records.extend(found)
 
     for e in (e for e in active if e["ats"] == "workable"):  # Workable rate-limits hard: one at a time
+        if STOP.is_set():
+            break
         try:
             records.extend(fetch_workable(e))
             time.sleep(1.5)
@@ -635,7 +647,7 @@ def fetch_all_ats(watchlist: list, cooldowns: dict) -> list:
             break
         except Exception as ex:
             print(f"  workable:{e['slug']} failed: {str(ex)[:120]}")
-    print(f"  ATS boards returned {len(records)} matching Israel PM roles.")
+    print(f"  ATS boards returned {len(records)} matching roles.")
     return records
 
 
@@ -735,6 +747,8 @@ def _fetch_gmail_job_urls() -> list:
 
     found_urls = []
     for msg_meta in messages:
+        if STOP.is_set():
+            break
         msg = service.users().messages().get(userId="me", id=msg_meta["id"], format="full").execute()
         bodies = []
         walk(msg.get("payload", {}), bodies)
@@ -755,42 +769,53 @@ def _fetch_gmail_job_urls() -> list:
 
 # --- 6. Board scrapers ---
 def scrape_getro_board(board_name: str, base_url: str, collection_id: str, watchlist: list, cooldowns: dict) -> list:
-    """Getro's public search API: full PM listing with company, locations and created date in one JSON call
-    per page, so title, location, age and cooldown are all checked before any job page is fetched."""
+    """Getro's public search API: one search per target role, with company, locations and created date in one JSON
+    call per page, so title, location, age and cooldown are all checked before any job page is fetched."""
     print(f"Searching {board_name} via Getro...")
-    items, page, harvested = [], 0, 0
+    items, harvested, seen = [], 0, set()
     try:
-        while True:
-            r = requests.post(f"https://api.getro.com/api/v2/collections/{collection_id}/search/jobs", headers=JSON_HEADERS,
-                              json={"hitsPerPage": 20, "page": page, "filters": "", "query": "product manager"}, timeout=20)
-            r.raise_for_status()
-            res = r.json()["results"]
-            for j in res["jobs"]:
-                org = j.get("organization") or {}
-                company = org.get("name", "")
-                if harvest_board(watchlist, j.get("url") or "", company):
-                    harvested += 1
-                if not title_matches(j.get("title", "")):
-                    continue
-                if not in_israel(" ".join(j.get("searchable_locations") or j.get("locations") or [])):
-                    continue
-                age = compute_age_days(j.get("created_at"))
-                if age is not None and age > MAX_AGE_DAYS:
-                    continue
-                if is_locked(company, cooldowns):
-                    STATS["jobs_skipped_cooldown_prefetch"] += 1
-                    continue
-                items.append({
-                    "url": f"{base_url}/companies/{org.get('slug')}/jobs/{j['id']}-{j.get('slug', '')}",
-                    "source": board_name, "ats_url": j.get("url") or "", "listing_age": j.get("created_at"),
-                })
-            page += 1
-            if page * 20 >= res.get("count", 0) or page > 30:
-                break
+        for query in getro_queries():
+            page = 0
+            while not STOP.is_set():
+                r = requests.post(f"https://api.getro.com/api/v2/collections/{collection_id}/search/jobs", headers=JSON_HEADERS,
+                                  json={"hitsPerPage": 20, "page": page, "filters": "", "query": query}, timeout=20)
+                r.raise_for_status()
+                res = r.json()["results"]
+                for j in res["jobs"]:
+                    org = j.get("organization") or {}
+                    company = org.get("name", "")
+                    if harvest_board(watchlist, j.get("url") or "", company):
+                        harvested += 1
+                    if not title_matches(j.get("title", "")):
+                        continue
+                    if not location_matches(" ".join(j.get("searchable_locations") or j.get("locations") or [])):
+                        continue
+                    age = compute_age_days(j.get("created_at"))
+                    if age is not None and age > MAX_AGE_DAYS:
+                        continue
+                    if is_locked(company, cooldowns):
+                        STATS["jobs_skipped_cooldown_prefetch"] += 1
+                        continue
+                    url = f"{base_url}/companies/{org.get('slug')}/jobs/{j['id']}-{j.get('slug', '')}"
+                    if url in seen:  # the same job can match several role queries
+                        continue
+                    seen.add(url)
+                    items.append({
+                        "url": url,
+                        "source": board_name, "ats_url": j.get("url") or "", "listing_age": j.get("created_at"),
+                    })
+                page += 1
+                if page * 20 >= res.get("count", 0) or page > 30:
+                    break
     except Exception as e:
         print(f"  Error searching {board_name}: {e}")
-    print(f"  {len(items)} PM roles in Israel to check" + (f"; harvested {harvested} new ATS boards" if harvested else ""))
+    print(f"  {len(items)} matching roles to check" + (f"; harvested {harvested} new ATS boards" if harvested else ""))
     return items
+
+
+def getro_queries() -> list:
+    """Search terms for VC job boards: the user's target roles (first 5, deduped)."""
+    return list(dict.fromkeys(TARGET_TITLE_KEYWORDS))[:5]
 
 
 def check_pitango() -> list:
@@ -1028,7 +1053,7 @@ def prefilter_candidate(job: dict, cooldowns: dict, ignored_urls: set) -> dict |
         if re.search(rf"\b{re.escape(giant)}\b", f"{company_lower} {title_lower}"):
             return None
 
-    if not any(loc in combined for loc in ISRAEL_LOCATIONS):
+    if not location_matches(combined):
         return None
 
     if job.get("age_days") is not None and job["age_days"] > MAX_AGE_DAYS:
@@ -1133,6 +1158,11 @@ def annotate_dates(job: dict, discovered: dict, now_iso: str) -> dict:
 
 
 def main():
+    signal.signal(signal.SIGTERM, _request_stop)
+    if not TARGET_TITLE_KEYWORDS:
+        print("No target roles set: add the roles you're looking for in Settings → Profile & Master CV, then scan again.")
+        print("Nothing was scanned; your existing results are unchanged.")
+        return
     start_time = time.time()
     now_iso = datetime.now(timezone.utc).isoformat()
     discovered = previous_discoveries()
@@ -1203,6 +1233,8 @@ def main():
         if checked:
             candidates.append(checked)
     for item in unique_items:
+        if STOP.is_set():
+            break
         enriched = fetch_and_clean_job_page(item["url"], item["source"])
         if enriched:
             if enriched["age_days"] is None and item.get("listing_age"):
@@ -1219,6 +1251,16 @@ def main():
     merged = before - len(candidates)
     candidates.sort(key=lambda j: (j["age_days"] is None, j["age_days"] if j["age_days"] is not None else 0))
     candidates = [annotate_dates(c, discovered, now_iso) for c in candidates]
+    if STOP.is_set():
+        # Stopped early: keep the previous scan's results alongside what this run found, so stopping never loses jobs.
+        try:
+            previous = json.loads(OUTPUT_PATH.read_text(encoding="utf-8")).get("candidates", [])
+        except Exception:
+            previous = []
+        found = {c["url"].split("?")[0] for c in candidates}
+        ignored_now = load_ignored_jobs()
+        candidates += [c for c in previous if not c.get("manual") and c["url"].split("?")[0] not in found | ignored_now
+                       and not is_locked(c.get("company", ""), cooldowns)]
     manual = load_manual_candidates(load_ignored_jobs())  # re-read: the dashboard may have changed it mid-scan
     manual_urls = {c["url"].split("?")[0] for c in manual}
     candidates = manual + [c for c in candidates if c["url"].split("?")[0] not in manual_urls]
@@ -1232,11 +1274,12 @@ def main():
         "candidates": candidates,
         "skipped_count": len(SKIPPED),
         "skipped": SKIPPED,
+        "stopped_early": STOP.is_set(),
     }
 
     OUTPUT_PATH.write_text(json.dumps(output, indent=2, ensure_ascii=False), encoding="utf-8")
     elapsed = round(time.time() - start_time, 1)
-    print(f"\nDone in {elapsed}s! Saved {len(candidates)} clean candidates to {OUTPUT_PATH}")
+    print(f"\n{'Stopped' if STOP.is_set() else 'Done'} in {elapsed}s! Saved {len(candidates)} clean candidates to {OUTPUT_PATH}")
     print(f"Merged {merged} duplicates. Cooldown pre-check skipped {STATS['ats_boards_skipped_cooldown']} ATS boards "
           f"and {STATS['jobs_skipped_cooldown_prefetch']} job pages without any request.")
     if SKIPPED:
@@ -1335,7 +1378,7 @@ def test_source(source: dict) -> dict:
                     "matching_count": len(matching)}
         if t == "getro":
             r = requests.post(f"https://api.getro.com/api/v2/collections/{source['collection_id']}/search/jobs", headers=JSON_HEADERS,
-                              json={"hitsPerPage": 20, "page": 0, "filters": "", "query": "product manager"}, timeout=20)
+                              json={"hitsPerPage": 20, "page": 0, "filters": "", "query": (getro_queries() or [""])[0]}, timeout=20)
             r.raise_for_status()
             res = r.json()["results"]
             matching = [{"title": j.get("title", ""), "location": ", ".join(j.get("locations") or []), "url": j.get("url") or ""}

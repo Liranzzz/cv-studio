@@ -3,35 +3,34 @@
 import { ArrowRight, CheckCircle2, Circle, X } from "lucide-react";
 
 export type Onboarding = {
-  steps: { aiKey: boolean; masterCv: boolean; searchProfile: boolean; firstSource: boolean };
+  steps: { masterCv: boolean; targetRoles: boolean };
   complete: boolean;
   masterCv: "missing" | "template" | "ok";
+  ai: { connected: boolean; manual: boolean; label: string };
+  email: { enabled: boolean; connected: boolean };
+  atsBoards: number;
   hasTracker: boolean;
 };
 
-/** Settings section each step opens. */
+/** Where each step is completed: Settings pane + the field to focus. */
 export const STEP_TARGETS: Record<keyof Onboarding["steps"], string> = {
-  aiKey: "settings-ai",
-  masterCv: "settings-master-cv",
-  searchProfile: "settings-identity",
-  firstSource: "settings-sources",
+  masterCv: "settings-profile:master-cv",
+  targetRoles: "settings-profile:target-roles",
 };
 
 const STEPS: { key: keyof Onboarding["steps"]; title: string; hint: string; action: string }[] = [
-  { key: "aiKey", title: "Choose how AI runs", hint: "Free: Manual copy-paste (no key), local Ollama, a free Gemini or Groq key, or your Claude Pro plan via the Claude Code CLI. Or any paid API key.", action: "Choose" },
-  { key: "masterCv", title: "Master CV ready", hint: "Import a PDF / DOCX or paste your CV; it becomes Master_CV.md, the only source of facts.", action: "Import CV" },
-  { key: "searchProfile", title: "Search profile", hint: "Your name and the roles you're looking for.", action: "Set roles" },
-  { key: "firstSource", title: "First job source", hint: "Add a company board or careers page. Email sync is optional — ATS job boards work without email.", action: "Add source" },
+  { key: "masterCv", title: "Master CV ready", hint: "Upload a PDF / DOCX or paste your CV. It becomes Master_CV.md, the only source of facts.", action: "Add Master CV" },
+  { key: "targetRoles", title: "Target roles set", hint: "The job titles to scan for, e.g. Product Manager, Frontend Developer.", action: "Set roles" },
 ];
 
-/** First-run checklist: 4 steps, each linking to the Settings section that completes it. */
+/** First-run checklist: 2 essential steps, each linking to the Settings section that completes it. */
 export function SetupChecklist({ onboarding, onGo, onDismiss, children }: { onboarding: Onboarding; onGo: (sectionId: string) => void; onDismiss?: () => void; children?: React.ReactNode }) {
   const done = STEPS.filter((s) => onboarding.steps[s.key]).length;
   return (
     <div className={`rounded-xl p-4 ring-1 ${onboarding.complete ? "bg-white ring-slate-200" : "bg-sky-50 ring-sky-200"}`}>
       <div className="mb-3 flex items-center gap-3">
         <p className="flex-1 text-sm font-semibold text-slate-900">
-          {onboarding.complete ? "✅ Setup complete" : `👋 Get set up · ${done} of ${STEPS.length} done`}
+          {onboarding.complete ? "✅ Essential setup complete" : `👋 Essential setup · ${done} of ${STEPS.length} done`}
         </p>
         {onDismiss && (
           <button onClick={onDismiss} className="text-slate-400 hover:text-slate-700" aria-label="Hide setup checklist" title="Hide (reopen any time from Settings)">
@@ -39,7 +38,8 @@ export function SetupChecklist({ onboarding, onGo, onDismiss, children }: { onbo
           </button>
         )}
       </div>
-      <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <p className="-mt-2 mb-3 text-xs text-slate-500">That&apos;s all you need. The AI engine, job boards and email work out of the box or are optional.</p>
+      <ol className="grid gap-2 sm:grid-cols-2">
         {STEPS.map((s, i) => {
           const ok = onboarding.steps[s.key];
           return (

@@ -32,21 +32,24 @@ export function Badge({ tone = "slate", children, title }: { tone?: keyof typeof
   );
 }
 
+/** Toolbar actions use the default size (h-9); actions inside cards use size="sm" (h-8). Labels never wrap. */
 export function Button({
   variant = "secondary",
+  size = "md",
   className = "",
   ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "success" }) {
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "success" | "danger"; size?: "md" | "sm" }) {
   const styles = {
     primary: "bg-sky-700 text-white hover:bg-sky-800 shadow-sm",
     secondary: "bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 shadow-sm",
     ghost: "text-slate-500 hover:bg-slate-100 hover:text-slate-800",
     success: "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200",
+    danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm",
   }[variant];
   return (
     <button
       {...props}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${size === "sm" ? "h-8 px-2.5 text-xs" : "h-9 px-3 text-sm"} ${styles} ${className}`}
     />
   );
 }
@@ -56,7 +59,7 @@ export function LinkButton({ className = "", ...props }: React.AnchorHTMLAttribu
   return (
     <a
       {...props}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:bg-slate-50 ${className}`}
+      className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-3 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:bg-slate-50 ${className}`}
     />
   );
 }

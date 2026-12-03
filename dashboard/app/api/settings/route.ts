@@ -28,7 +28,7 @@ const LIST_KEYS = ["target_roles", "negative_keywords", "excluded_companies"] as
 export async function PUT(req: Request) {
   const body = (await req.json().catch(() => ({}))) as Partial<UserConfig>;
   const patch: Partial<UserConfig> = {};
-  for (const k of ["full_name", "email", "phone", "linkedin_url", "email_label", "gmail_alerts_label", "feedback_repo_url"] as const) {
+  for (const k of ["full_name", "email", "phone", "linkedin_url", "email_label", "gmail_alerts_label", "feedback_repo_url", "location_filter"] as const) {
     if (typeof body[k] === "string") patch[k] = body[k]!.trim();
   }
   for (const k of LIST_KEYS) if (Array.isArray(body[k])) patch[k] = body[k]!.map((x) => String(x).trim()).filter(Boolean);
@@ -43,14 +43,12 @@ export async function PUT(req: Request) {
     patch.pdf = { font: PDF_FONTS[p.font] ? p.font : "Arial", font_size_pt: Math.min(10, Math.max(8.5, Number(p.font_size_pt) || 9)), word_min: min, word_max: max };
   }
   if (body.tailoring) {
+    // Partial update: Settings saves these fields from different panes (AI Engine rules, Advanced voice examples).
     const t = body.tailoring;
-    patch.tailoring = {
-      pillars: String(t.pillars ?? ""),
-      forbidden_strings: (Array.isArray(t.forbidden_strings) ? t.forbidden_strings : []).map((x) => String(x).trim()).filter(Boolean),
-      custom_instructions: String(t.custom_instructions ?? ""),
-      cover_letter_examples: String(t.cover_letter_examples ?? ""),
-      outreach_examples: String(t.outreach_examples ?? ""),
-    };
+    const next = { ...readUserConfig().tailoring };
+    for (const k of ["pillars", "custom_instructions", "cover_letter_examples", "outreach_examples"] as const) if (typeof t[k] === "string") next[k] = t[k]!;
+    if (Array.isArray(t.forbidden_strings)) next.forbidden_strings = t.forbidden_strings.map((x) => String(x).trim()).filter(Boolean);
+    patch.tailoring = next;
   }
   const cfg = updateUserConfig(patch);
   if (patch.pdf) applyPdfStyle(cfg.pdf);

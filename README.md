@@ -23,7 +23,7 @@ Build one structured `Master_CV.md`: import your existing PDF or DOCX, or paste 
 **2. You're already mid-process.**
 Never lose track of which CV version went where. Every application gets its own folder, with the date it was sent recorded in your tracker. The **Applied Radar** tracks each application's status (Applied, Interviewing, Rejected, Offer), and a 180-day cooldown stops you from applying to the same company twice by accident. Optional email sync picks up recruiter replies, interview invites and rejections, so you don't have to maintain a spreadsheet.
 
-> **Current scope:** the job scanner keeps only roles **located in Israel**, and the built-in boards and community watchlists are Israeli. CV tailoring, the Studio and the Radar work anywhere. Making location configurable is the next step; see the [roadmap](#-product-vision--roadmap).
+> **Location:** scans keep roles whose location mentions your **location filter** (Settings → Profile & Master CV → Advanced Options). It defaults to `Israel`, which also matches Israeli cities. Set it to e.g. `Berlin, Remote`, or leave it empty for anywhere. The built-in boards and community watchlists are mostly Israeli for now.
 
 ---
 
@@ -31,19 +31,19 @@ Never lose track of which CV version went where. Every application gets its own 
 
 | Workspace | What it does |
 |-----------|--------------|
-| **Daily Triage** | Scans company ATS boards (Greenhouse, Lever, Ashby, Workable, Comeet), VC job boards, careers pages and optional job-alert emails. Filters roles by your target titles, keywords and excluded companies, and skips any company you applied to in the last 180 days. Reject a role with one click (it won't come back), approve it to tailor a CV, or paste a job URL to add it yourself. |
+| **Daily Triage** | Run a scan by hand (and **Stop Scan ⏹** at any time, keeping the matches found so far), or schedule one daily or on weekdays. Scans company ATS boards (Greenhouse, Lever, Ashby, Workable, Comeet), VC job boards, careers pages and optional job-alert emails. Filters roles by your target titles, keywords and excluded companies, and skips any company you applied to in the last 180 days. Reject a role with one click (it won't come back), approve it to tailor a CV, or paste a job URL to add it yourself. |
 | **CV Studio** | Tailors your `Master_CV.md` to the job, then checks the result automatically (see the FAQ). Edit the Markdown side by side with an ATS-friendly PDF preview. Optionally generate a cover letter or recruiter note in your own voice. New users can click **Load Sample Job (Sandbox)** to try it on a fictional posting first. |
 | **Applied Radar** | Every submitted application with its date, status, CV version and cooldown. Optional Gmail or IMAP sync updates statuses from replies. |
-| **Settings** | AI provider and key, Master CV import, search profile, job sources (paste any company job URL and the ATS is detected for you), email sync, PDF layout and writing voice. A 4-step setup checklist guides first-time setup. |
+| **Settings** | Four sections: **Profile & Master CV** and **AI Engine** (the two essentials), then **Job Sources & Schedule** and **Advanced & PDF Styling** (optional). Rarely needed options sit under **Advanced Options ▾** in each section. |
 
 ---
 
 ## ✅ Prerequisites
 
 - **macOS or Linux** (on Windows, use [WSL](https://learn.microsoft.com/windows/wsl/install))
-- **Python 3.9+** and **Node.js 20+**
-- **Git**
-- **pandoc** and **poppler**, for PDF export and for importing a PDF CV: `brew install pandoc poppler` (macOS) or `sudo apt install pandoc poppler-utils` (Debian/Ubuntu)
+- **Git**, and on macOS **[Homebrew](https://brew.sh)**: `setup.sh` uses it to install anything missing (Node.js 20+, Python 3.10+, pandoc, poppler, pango)
+- On Linux, install those yourself first: `sudo apt install nodejs npm python3 python3-venv pandoc poppler-utils libpango-1.0-0 libpangoft2-1.0-0`
+- Python packages go into a private virtual environment (`~/CV/.venv`), never your system Python
 - **No AI key required.** Choose any one of these, and switch any time:
   - **Manual copy-paste** (the default): free, no key, works with any AI chat
   - **[Ollama](https://ollama.com):** free, local and offline (`ollama pull llama3.2`)
@@ -52,7 +52,7 @@ Never lose track of which CV version went where. Every application gets its own 
   - **Paid API keys:** Anthropic, OpenAI, OpenRouter, or any OpenAI-compatible endpoint
 - **No Gmail required.** Email sync is optional and off by default. If you turn it on, a Google or Microsoft **App Password** for IMAP doesn't expire, unlike Gmail sign-in tokens.
 
-## 🚀 5-minute quickstart
+## 🚀 Quickstart: two steps
 
 ```bash
 git clone https://github.com/Liranzzz/cv-studio.git ~/CV
@@ -60,20 +60,21 @@ cd ~/CV
 ./setup.sh               # installs everything, creates your private files, opens the app
 ```
 
-After that, start it any time with:
+Start it again any time with `./start_dashboard.sh` (→ http://localhost:3333). If an earlier dashboard is still running on the port, it's restarted for you, and the browser opens as soon as the app is ready.
 
-```bash
-./start_dashboard.sh     # → http://localhost:3333
-```
+Then complete the **two essential steps** (the card on the dashboard tracks them):
 
-Then follow the **4-step checklist** on the dashboard:
+1. **Add your Master CV.** Import a PDF or DOCX, or paste your CV. Include every role, project and metric: tailoring picks the most relevant parts for each job.
+2. **Set your Target Roles**, e.g. `Product Manager`, `Frontend Developer`, `Marketing Lead`. A job title must contain one of them to show up. They save as you type.
 
-1. **Choose how AI runs.** Keep **Manual copy-paste** (no key), or pick Ollama, the Claude Code CLI or an API key in Settings → AI Provider, then click **Test Connection**.
-2. **Get your Master CV ready.** Import a PDF or DOCX, or paste your CV. Include every role, project and metric: the tailoring picks the most relevant parts for each job.
-3. **Set your search profile.** Add your name and the roles you're targeting.
-4. **Add your first job source.** Paste a company job URL in Job Sources or import a [community watchlist](community_watchlists/). Email sync is optional.
+Click **Run New Scan**. That's it.
 
-Then click **Run First Job Scan**.
+**Everything else is optional:**
+
+- **AI Engine.** You start in **Manual copy-paste mode**, which needs no key. For one-click generation, pick **Ollama** (free, offline: install [Ollama](https://ollama.com), run `ollama pull llama3.2`, then choose the model under **Refresh Local Models 🔄**), the Claude Code CLI, a free Gemini or Groq key, or any paid key. Then click **Test Connection**.
+- **Job sources.** 50+ company ATS boards are active out of the box. Paste any careers page URL to add a company, or import a [community watchlist](community_watchlists/).
+- **Gmail Inbox Sync.** Click **Connect Gmail** in Settings → Job Sources & Schedule to read job-alert emails and detect interview invites and rejections automatically.
+- **Scheduled Auto-Scan.** Under Job Sources & Schedule → Advanced Options, scan daily or on weekdays at a set time (launchd on macOS, cron on Linux). Your computer must be awake.
 
 ---
 
@@ -102,7 +103,7 @@ No. In **Manual copy-paste mode**, approving a job creates its folder and job de
 The software is free. Finding jobs uses **no AI tokens**: scanning, filtering, deduplication and the cooldown checks are plain local code. You only pay your AI provider when you generate something (a tailored CV, cover letter or note) or classify the inbox emails that pass a keyword pre-filter. Cost depends on the model: frontier models cost more per CV, and fast or small models (Gemini Flash, Groq, Claude Haiku) cost much less. **Manual mode, Ollama and the free tiers of Gemini and Groq cost nothing.** The Claude Code CLI uses your existing Claude subscription.
 
 **Do I need to connect Gmail?**
-No. Email sync is **off by default**, and ATS board scanning works completely on its own. If you turn it on (Settings → Email Inbox Sync), it's used for two things: detecting replies for the Radar, which works with an IMAP App Password or Gmail sign-in (OAuth), and reading job-alert emails (LinkedIn, Glassdoor…) into Triage, which currently needs Gmail sign-in.
+No. Email sync is **off by default**, and ATS board scanning works completely on its own. If you turn it on (Settings → Job Sources & Schedule → **Connect Gmail**), it's used for two things: detecting replies for the Radar, which works with an IMAP App Password or Gmail sign-in (OAuth), and reading job-alert emails (LinkedIn, Glassdoor…) into Triage, which currently needs Gmail sign-in.
 
 **Which AI provider should I pick?**
 Any of them works. Claude and the GPT models give the strongest tailoring; with a Claude Pro or Max plan, the Claude Code CLI option uses it without an API key. Gemini and Groq are fast and have free tiers. OpenRouter gives you dozens of models with one key. Ollama keeps everything on your computer. Manual mode works with no account at all.
@@ -114,7 +115,7 @@ Any of them works. Claude and the GPT models give the strongest tailoring; with 
 | Stage | What it is |
 |-------|------------|
 | **1. Now** | **Local-first, single-player AI job triage and CV Studio.** |
-| **2. Community watchlists** | Shared JSON presets of public ATS boards by domain and region in [`community_watchlists/`](community_watchlists/). Import one with `python3 fetch_jobs.py --import-watchlist <file>`, or extend one with a pull request. *Started:* two Israeli presets are included. Next: configurable job locations, so presets for other regions work too. |
+| **2. Community watchlists** | Shared JSON presets of public ATS boards by domain and region in [`community_watchlists/`](community_watchlists/). Import one with `python3 fetch_jobs.py --import-watchlist <file>`, or extend one with a pull request. *Started:* two Israeli presets are included. Job locations are configurable, so presets for other regions are welcome. |
 | **3. Privacy-preserving federated job pool** | Opt-in sharing of **public job metadata and URLs only**, never CVs or application history. Each user's machine filters the shared pool locally. |
 | **4. Direct channel for recruiters and hiring managers** | Verified job postings from employers, delivered only to candidates whose local AI finds a strong match. Relevant roles reach you, and recruiter spam doesn't. |
 

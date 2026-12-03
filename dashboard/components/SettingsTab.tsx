@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Copy, Download, FlaskConical, Loader2, Plus, Save, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, Circle, Copy, Download, FlaskConical, Loader2, Plus, Save, Trash2, Upload } from "lucide-react";
 import { Badge, Button, api } from "./ui";
-import { SetupChecklist, type Onboarding } from "./SetupChecklist";
+import { STEP_TARGETS, type Onboarding } from "./SetupChecklist";
 
 // ---------- types mirrored from /api/settings ----------
 type JobSource = { id: string; type: string; name?: string; url?: string; slug?: string; uid?: string; collection_id?: string; enabled: boolean; builtin?: boolean; kind?: "builtin" | "custom" | "harvested" };
@@ -15,6 +15,7 @@ type Config = {
   target_roles: string[];
   negative_keywords: string[];
   excluded_companies: string[];
+  location_filter?: string;
   years_experience: number | null;
   email_provider: "gmail_oauth" | "imap";
   email_label: string;
@@ -38,32 +39,46 @@ const listToText = (l: string[]) => l.join(", ");
 const textToList = (t: string) => t.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 
 // ---------- small building blocks ----------
-function Section({ id, title, subtitle, children, defaultOpen = true, right }: { id: string; title: string; subtitle?: string; children: ReactNode; defaultOpen?: boolean; right?: ReactNode }) {
-  const [open, setOpen] = useState(defaultOpen);
-  useEffect(() => {
-    // Checklist links (#settings-…) open and reveal their section, even when it starts collapsed.
-    const reveal = () => {
-      if (window.location.hash !== `#${id}`) return;
-      setOpen(true);
-      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
-    };
-    reveal();
-    window.addEventListener("hashchange", reveal);
-    return () => window.removeEventListener("hashchange", reveal);
-  }, [id]);
+/** A settings card. Panes are short, so cards are always open; secondary fields live in <Advanced>. */
+function Section({ id, title, subtitle, children, right }: { id: string; title: string; subtitle?: string; children: ReactNode; defaultOpen?: boolean; right?: ReactNode }) {
   return (
     <section id={id} className="scroll-mt-28 rounded-xl bg-white ring-1 ring-slate-200">
-      <div className="flex items-center gap-3 px-4 py-3">
-        <button onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          <ChevronDown className={`size-4 shrink-0 text-slate-400 transition ${open ? "" : "-rotate-90"}`} />
-          <span className="font-semibold text-slate-900">{title}</span>
-          {subtitle && <span className="truncate text-xs text-slate-500">{subtitle}</span>}
-        </button>
+      <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-semibold text-slate-900">{title}</h3>
+          {subtitle && <p className="truncate text-xs text-slate-500">{subtitle}</p>}
+        </div>
         {right}
       </div>
-      {open && <div className="space-y-3 border-t border-slate-100 p-4">{children}</div>}
+      <div className="space-y-3 p-4">{children}</div>
     </section>
   );
+}
+
+/** Progressive disclosure: secondary settings, collapsed by default. */
+function Advanced({ children, label = "Advanced Options", defaultOpen = false }: { children: ReactNode; label?: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="rounded-xl bg-white ring-1 ring-slate-200">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50">
+        {label} <ChevronDown className={`size-4 text-slate-400 transition ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="space-y-4 border-t border-slate-100 p-4">{children}</div>}
+    </div>
+  );
+}
+
+/** "Saved ✓" flash for auto-saved fields. */
+function useSavedFlash() {
+  const [saved, setSaved] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const flash = (text = "Saved ✓") => {
+    clearTimeout(timer.current);
+    setSaved(text);
+    timer.current = setTimeout(() => setSaved(null), 2000);
+  };
+  const badge = saved ? <span className="whitespace-nowrap text-xs font-medium text-emerald-700">{saved}</span> : null;
+  return { flash, badge };
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -99,13 +114,54 @@ function useAction() {
   return { busy, msg, setMsg, run };
 }
 
-// ---------- the tab ----------
+// ---------- the tab: left navigation + one pane at a time ----------
+type Pane = "profile" | "ai" | "sources" | "advanced";
+const PANES: Pane[] = ["profile", "ai", "sources", "advanced"];
+
+/** "#settings-profile:target-roles" -> pane "profile", focus the element with id "target-roles". */
+function parseHash(hash: string): { pane: Pane; focus: string | null } | null {
+  const m = hash.match(/^#settings-([a-z]+)(?::([\w-]+))?$/);
+  return m && (PANES as string[]).includes(m[1]) ? { pane: m[1] as Pane, focus: m[2] ?? null } : null;
+}
+
+/** Open a Settings pane (and optionally focus a field): goToSection("settings-profile:target-roles"). */
+export function goToSection(target: string) {
+  const hash = `#${target}`;
+  if (window.location.hash === hash) history.replaceState(null, "", window.location.pathname); // re-fire on repeat clicks
+  window.location.hash = target;
+}
+
 export function SettingsTab({ onChanged }: { onChanged: () => void }) {
   const [s, setS] = useState<Settings | null>(null);
+  const [pane, setPane] = useState<Pane>("profile");
+  const [focus, setFocus] = useState<string | null>(null);
   const load = useCallback(() => api<Settings>("/api/settings").then(setS), []);
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    const sync = () => {
+      const h = parseHash(window.location.hash);
+      if (h) {
+        setPane(h.pane);
+        setFocus(h.focus);
+      }
+    };
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  // Deep links (onboarding, Triage) focus a specific field once the pane has rendered.
+  useEffect(() => {
+    if (!s || !focus) return;
+    const t = setTimeout(() => {
+      const el = document.getElementById(focus);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.focus({ preventScroll: true });
+      setFocus(null);
+    }, 80);
+    return () => clearTimeout(t);
+  }, [s, pane, focus]);
 
   if (!s) {
     return (
@@ -118,51 +174,96 @@ export function SettingsTab({ onChanged }: { onChanged: () => void }) {
     load();
     onChanged();
   };
+  const ob = s.onboarding;
+  const aiReady = ob.ai.connected || s.ai.provider === "manual";
+  const nav: { id: Pane; label: string; badge: "done" | "required" | "optional"; note?: string }[] = [
+    { id: "profile", label: "Profile & Master CV", badge: ob.complete ? "done" : "required" },
+    { id: "ai", label: "AI Engine", badge: aiReady ? "done" : "required", note: aiReady ? (s.ai.provider === "manual" ? "Manual copy-paste (free)" : s.ai.label.split(" (")[0]) : "Free options included" },
+    { id: "sources", label: "Job Sources & Schedule", badge: "optional", note: `${ob.atsBoards} ATS boards active` },
+    { id: "advanced", label: "Advanced & PDF Styling", badge: "optional" },
+  ];
+  const select = (id: Pane) => goToSection(`settings-${id}`);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
-      <Checklist onboarding={s.onboarding} telemetry={s.config.telemetry_enabled} onSaved={refresh} />
-      <AiSection s={s} onSaved={refresh} />
-      <MasterCvSection onSaved={refresh} />
-      <ImportSection onImported={refresh} />
-      <IdentitySection s={s} onSaved={refresh} />
-      <SourcesSection />
-      <EmailSection s={s} onSaved={refresh} />
-      <PdfAndTailoringSection s={s} onSaved={refresh} />
-      <PrivacySection s={s} onSaved={refresh} />
+    <div className="mx-auto max-w-6xl space-y-4">
+      <ReadinessBar onboarding={ob} onGo={goToSection} />
+      <div className="grid items-start gap-5 md:grid-cols-[17.5rem_1fr]">
+        <nav className="sticky top-20 space-y-1 rounded-xl bg-white p-2 ring-1 ring-slate-200" aria-label="Settings sections">
+          {nav.map((n) => (
+            <button
+              key={n.id}
+              onClick={() => select(n.id)}
+              aria-current={pane === n.id ? "page" : undefined}
+              className={`flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left transition ${pane === n.id ? "bg-sky-50 ring-1 ring-sky-200" : "hover:bg-slate-50"}`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className={`block text-sm font-medium ${pane === n.id ? "text-sky-900" : "text-slate-800"}`}>{n.label}</span>
+                {n.note && <span className="block truncate text-xs text-slate-500">{n.note}</span>}
+              </span>
+              <NavBadge kind={n.badge} />
+            </button>
+          ))}
+        </nav>
+        <div className="min-w-0 space-y-4">
+          {pane === "profile" && (
+            <>
+              <ProfileEssentials s={s} onSaved={refresh} />
+              <MasterCvSection onSaved={refresh} />
+              <Advanced>
+                <ProfileAdvanced s={s} onSaved={refresh} />
+              </Advanced>
+            </>
+          )}
+          {pane === "ai" && (
+            <AiSection s={s} onSaved={refresh}>
+              <TailoringRules s={s} onSaved={refresh} />
+            </AiSection>
+          )}
+          {pane === "sources" && <SourcesPane s={s} onSaved={refresh} />}
+          {pane === "advanced" && (
+            <>
+              <ImportSection onImported={refresh} />
+              <PdfStyleSection s={s} onSaved={refresh} />
+              <VoiceSection s={s} onSaved={refresh} />
+              <PrivacySection s={s} onSaved={refresh} />
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
-function Checklist({ onboarding, telemetry, onSaved }: { onboarding: Onboarding; telemetry: boolean; onSaved: () => void }) {
-  const [pulse, setPulse] = useState(telemetry);
+function NavBadge({ kind }: { kind: "done" | "required" | "optional" }) {
+  if (kind === "done") return <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700" aria-label="Done">✓</span>;
+  if (kind === "required") return <span className="mt-0.5 shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Required</span>;
+  return <span className="mt-0.5 shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">Optional</span>;
+}
+
+/** Calm 2-item progress: what's essential vs. optional. */
+function ReadinessBar({ onboarding, onGo }: { onboarding: Onboarding; onGo: (target: string) => void }) {
+  const items: [keyof Onboarding["steps"], string][] = [
+    ["masterCv", "Master CV"],
+    ["targetRoles", "Target Roles"],
+  ];
   return (
-    <SetupChecklist onboarding={onboarding} onGo={goToSection}>
-      <label className="mt-3 flex items-center gap-2 text-xs text-slate-600" title="Only a random install ID, event names, app version and OS. Never names, emails, CVs, companies or URLs.">
-        <input
-          type="checkbox"
-          checked={pulse}
-          onChange={async (e) => {
-            setPulse(e.target.checked);
-            await api("/api/settings", { method: "PUT", json: { telemetry_enabled: e.target.checked } });
-            onSaved();
-          }}
-          className="size-3.5 accent-indigo-600"
-        />
-        Share anonymous usage pulse (event counts only — zero personal data)
-      </label>
-    </SetupChecklist>
+    <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-4 py-3 text-sm ring-1 ${onboarding.complete ? "bg-emerald-50 ring-emerald-200" : "bg-white ring-slate-200"}`}>
+      <span className="whitespace-nowrap font-semibold text-slate-900">{onboarding.complete ? "✅ Essential setup complete" : "Essential Setup:"}</span>
+      {items.map(([key, label], i) => (
+        <button key={key} onClick={() => onGo(STEP_TARGETS[key])} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-0.5 hover:bg-slate-100">
+          {onboarding.steps[key] ? <CheckCircle2 className="size-4 text-emerald-600" /> : <Circle className="size-4 text-amber-500" />}
+          <span className={onboarding.steps[key] ? "text-slate-500" : "font-medium text-slate-800"}>
+            {i + 1}. {label}
+          </span>
+        </button>
+      ))}
+      {!onboarding.complete && <span className="text-xs text-slate-500">Everything else is optional.</span>}
+    </div>
   );
 }
 
-/** Open a Settings section by id (re-fires even if the hash is already set). */
-export function goToSection(id: string) {
-  if (window.location.hash === `#${id}`) history.replaceState(null, "", window.location.pathname);
-  window.location.hash = id;
-}
-
 // ---------- 1. AI provider ----------
-function AiSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
+function AiSection({ s, onSaved, children }: { s: Settings; onSaved: () => void; children?: ReactNode }) {
   const [provider, setProvider] = useState(s.ai.provider);
   const [model, setModel] = useState(s.ai.model);
   const [key, setKey] = useState("");
@@ -196,7 +297,8 @@ function AiSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
         : "Not connected yet. CV generation works in Manual copy-paste mode until you connect one.";
 
   return (
-    <Section id="settings-ai" title="AI Provider (bring your own key, or none)" subtitle={subtitle}>
+    <>
+    <Section id="ai-engine" title="AI Engine" subtitle={subtitle}>
       <div className="grid gap-3 md:grid-cols-2">
         <Field label="Provider">
           <select
@@ -228,15 +330,6 @@ function AiSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
 
         {opt.kind === "cli" && (
           <>
-            <Field label="Model" hint="Leave on the default, or pick a Claude Code model alias.">
-              <select value={model} onChange={(e) => setModel(e.target.value)} className={input}>
-                {opt.models.map((m) => (
-                  <option key={m} value={m}>
-                    {m || "CLI default"}
-                  </option>
-                ))}
-              </select>
-            </Field>
             <p className={`rounded-lg px-3 py-2 text-xs ring-1 md:col-span-2 ${s.ai.claudeCliInstalled ? "bg-emerald-50 text-emerald-900 ring-emerald-200" : "bg-amber-50 text-amber-900 ring-amber-200"}`}>
               {s.ai.claudeCliInstalled ? "✅ Claude Code CLI found. " : "Claude Code CLI not found. Install it with "}
               {!s.ai.claudeCliInstalled && <code>npm install -g @anthropic-ai/claude-code</code>}
@@ -295,14 +388,11 @@ function AiSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
 
         {opt.kind === "api" && !isOllama && (
           <>
-            <Field label="Model" hint={opt.models.length ? "Pick a suggestion or type any model name the provider offers." : "The exact model name your endpoint expects."}>
-              <input value={model} onChange={(e) => setModel(e.target.value)} list={`models-${provider}`} placeholder={opt.models.length ? "" : "e.g. deepseek-chat"} className={input} />
-              <datalist id={`models-${provider}`}>
-                {opt.models.map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
-            </Field>
+            {provider === "custom" && (
+              <Field label="Model name" hint="The exact model name your endpoint expects.">
+                <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="e.g. deepseek-chat" className={input} />
+              </Field>
+            )}
             {opt.hasBaseUrl && (
               <Field label="Base URL" hint="Any OpenAI-compatible API: DeepSeek, Mistral, xAI, Together, LM Studio…">
                 <input value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder={opt.defaultBaseUrl || "https://api.example.com/v1"} className={input} />
@@ -355,6 +445,32 @@ function AiSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
       </div>
       <Msg m={msg} />
     </Section>
+    <Advanced>
+      {(opt.kind === "cli" || (opt.kind === "api" && !isOllama && provider !== "custom")) && (
+        <Field label="Model override" hint={opt.kind === "cli" ? "Leave on the CLI default, or pick a Claude Code model alias. Saved with the AI Engine's Save button." : "Leave the default or type any model this provider offers. Saved with the AI Engine's Save button."}>
+          {opt.kind === "cli" ? (
+            <select value={model} onChange={(e) => setModel(e.target.value)} className={input}>
+              {opt.models.map((m) => (
+                <option key={m} value={m}>
+                  {m || "CLI default"}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <>
+              <input value={model} onChange={(e) => setModel(e.target.value)} list={`models-${provider}`} className={input} />
+              <datalist id={`models-${provider}`}>
+                {opt.models.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </>
+          )}
+        </Field>
+      )}
+      {children}
+    </Advanced>
+    </>
   );
 }
 
@@ -377,7 +493,7 @@ function MasterCvSection({ onSaved }: { onSaved: () => void }) {
   const dirty = text !== saved;
   return (
     <Section
-      id="settings-master-cv"
+      id="master-cv"
       title="Master CV"
       subtitle={state === "ok" ? "Your knowledge bank: every role, bullet and metric. The generator only selects from it." : "Not set up yet: upload your current CV to start."}
       defaultOpen={state !== "ok"}
@@ -580,28 +696,113 @@ function ImportSection({ onImported }: { onImported: () => void }) {
 }
 
 // ---------- 4. Identity & filters ----------
-function IdentitySection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
+/** Chips + input: Enter or comma adds, × removes. */
+function TagInput({ id, value, onChange, placeholder }: { id: string; value: string[]; onChange: (v: string[]) => void; placeholder: string }) {
+  const [draft, setDraft] = useState("");
+  const add = (raw: string) => {
+    const items = textToList(raw).filter((x) => !value.some((v) => v.toLowerCase() === x.toLowerCase()));
+    if (items.length) onChange([...value, ...items]);
+    setDraft("");
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 focus-within:border-sky-400 focus-within:bg-white">
+      {value.map((v) => (
+        <span key={v} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-sky-100 px-2 py-0.5 text-sm text-sky-900">
+          {v}
+          <button onClick={() => onChange(value.filter((x) => x !== v))} className="text-sky-700/60 hover:text-sky-900" aria-label={`Remove ${v}`}>
+            ×
+          </button>
+        </span>
+      ))}
+      <input
+        id={id}
+        value={draft}
+        onChange={(e) => (e.target.value.includes(",") ? add(e.target.value) : setDraft(e.target.value))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && draft.trim()) {
+            e.preventDefault();
+            add(draft);
+          } else if (e.key === "Backspace" && !draft && value.length) onChange(value.slice(0, -1));
+        }}
+        onBlur={() => draft.trim() && add(draft)}
+        placeholder={value.length ? "Add another…" : placeholder}
+        className="min-w-48 flex-1 bg-transparent px-1 py-0.5 text-sm outline-none"
+      />
+    </div>
+  );
+}
+
+// ---------- Profile essentials: name + target roles (auto-saved) ----------
+function ProfileEssentials({ s, onSaved }: { s: Settings; onSaved: () => void }) {
+  const [name, setName] = useState(s.config.full_name);
+  const [roles, setRoles] = useState(s.config.target_roles);
+  const [error, setError] = useState<string | null>(null);
+  const { flash, badge } = useSavedFlash();
+  const save = async (patch: Partial<Config>) => {
+    setError(null);
+    try {
+      await api("/api/settings", { method: "PUT", json: patch });
+      flash();
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <Section id="profile" title="Your profile" subtitle="Who you are and which jobs to look for. Changes save automatically." right={badge}>
+      <div className="grid gap-3 md:grid-cols-[1fr_2fr]">
+        <Field label="Full name" hint={`CV files are saved as "${name || "Your Name"} CV <Role>.pdf".`}>
+          <input id="full-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== s.config.full_name && save({ full_name: name })} placeholder="e.g. Dana Cohen" className={input} />
+        </Field>
+        <div className="space-y-1 text-sm">
+          <label htmlFor="target-roles" className="font-medium text-slate-700">
+            Target roles <span className="text-xs font-normal text-amber-700">{roles.length ? "" : "· required to scan"}</span>
+          </label>
+          <TagInput
+            id="target-roles"
+            value={roles}
+            onChange={(next) => {
+              setRoles(next);
+              save({ target_roles: next });
+            }}
+            placeholder="e.g. Product Manager, Frontend Developer, Marketing Lead"
+          />
+          <span className="block text-xs text-slate-500">A job title must contain one of these. Press Enter or comma to add.</span>
+        </div>
+      </div>
+      {error && <p className="text-sm text-rose-700">{error}</p>}
+    </Section>
+  );
+}
+
+// ---------- Profile advanced: filters + contact details ----------
+function ProfileAdvanced({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   const c = s.config;
   const [f, setF] = useState({
-    full_name: c.full_name,
     email: c.email,
     phone: c.phone,
     linkedin_url: c.linkedin_url,
-    target_roles: listToText(c.target_roles),
     years_experience: c.years_experience === null ? "" : String(c.years_experience),
     negative_keywords: listToText(c.negative_keywords),
     excluded_companies: listToText(c.excluded_companies),
+    location_filter: c.location_filter ?? "",
   });
   const { busy, msg, run } = useAction();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
-    <Section id="settings-identity" title="Identity & Job Filters" subtitle={c.full_name || "Your name, contact details and what roles to look for"} defaultOpen={!c.full_name}>
+    <>
       <div className="grid gap-3 md:grid-cols-2">
-        <Field label="Full name" hint={`CV files are saved as "${f.full_name || "Your Name"} CV <Role>.pdf".`}>
-          <input value={f.full_name} onChange={set("full_name")} className={input} />
+        <Field label="Location filter" hint='Places a job location must mention, comma separated (e.g. "Berlin, Remote"). Leave empty for anywhere. "Israel" includes Israeli cities.'>
+          <input value={f.location_filter} onChange={set("location_filter")} placeholder="e.g. Israel or London, Remote" className={input} />
         </Field>
-        <Field label="LinkedIn profile URL" hint="Powers the top-bar LinkedIn 📋 button and the cover letter signature.">
+        <Field label="LinkedIn profile URL" hint="Powers the top-bar Copy LinkedIn button and the cover letter signature.">
           <input value={f.linkedin_url} onChange={set("linkedin_url")} placeholder="https://www.linkedin.com/in/…" className={input} />
+        </Field>
+        <Field label="Negative keywords" hint="Job titles containing any of these are skipped. Comma separated.">
+          <textarea value={f.negative_keywords} onChange={set("negative_keywords")} rows={2} placeholder="e.g. intern, junior" className={input} />
+        </Field>
+        <Field label="Excluded companies" hint="Never shown. Comma separated.">
+          <textarea value={f.excluded_companies} onChange={set("excluded_companies")} rows={2} placeholder="e.g. Acme Corp" className={input} />
         </Field>
         <Field label="Email (cover letter signature)">
           <input value={f.email} onChange={set("email")} className={input} />
@@ -609,46 +810,38 @@ function IdentitySection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
         <Field label="Phone (cover letter signature)">
           <input value={f.phone} onChange={set("phone")} className={input} />
         </Field>
-        <Field label="Target role titles" hint="Comma separated; a job title must contain one of these.">
-          <textarea value={f.target_roles} onChange={set("target_roles")} rows={2} className={input} />
-        </Field>
         <Field label="Years of experience" hint="For your reference; CVs never state total years.">
           <input value={f.years_experience} onChange={set("years_experience")} type="number" min={0} max={50} className={input} />
         </Field>
-        <Field label="Negative keywords" hint="Job titles containing any of these are skipped.">
-          <textarea value={f.negative_keywords} onChange={set("negative_keywords")} rows={2} className={input} />
-        </Field>
-        <Field label="Excluded companies" hint="Never shown (e.g. tech giants).">
-          <textarea value={f.excluded_companies} onChange={set("excluded_companies")} rows={2} className={input} />
-        </Field>
       </div>
-      <Button
-        variant="primary"
-        disabled={busy !== null}
-        onClick={() =>
-          run("save", async () => {
-            await api("/api/settings", {
-              method: "PUT",
-              json: {
-                full_name: f.full_name,
-                email: f.email,
-                phone: f.phone,
-                linkedin_url: f.linkedin_url,
-                target_roles: textToList(f.target_roles),
-                negative_keywords: textToList(f.negative_keywords),
-                excluded_companies: textToList(f.excluded_companies),
-                years_experience: f.years_experience === "" ? null : Number(f.years_experience),
-              },
-            });
-            onSaved();
-            return "Saved. The next scan uses these filters.";
-          })
-        }
-      >
-        {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save
-      </Button>
+      <div className="flex items-center gap-2">
+        <Button
+          variant="primary"
+          disabled={busy !== null}
+          onClick={() =>
+            run("save", async () => {
+              await api("/api/settings", {
+                method: "PUT",
+                json: {
+                  email: f.email,
+                  phone: f.phone,
+                  linkedin_url: f.linkedin_url,
+                  location_filter: f.location_filter,
+                  negative_keywords: textToList(f.negative_keywords),
+                  excluded_companies: textToList(f.excluded_companies),
+                  years_experience: f.years_experience === "" ? null : Number(f.years_experience),
+                },
+              });
+              onSaved();
+              return "Saved. The next scan uses these filters.";
+            })
+          }
+        >
+          {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save
+        </Button>
+      </div>
       <Msg m={msg} />
-    </Section>
+    </>
   );
 }
 
@@ -661,8 +854,10 @@ const TYPE_TONE: Record<string, "sky" | "violet" | "emerald" | "amber" | "slate"
   comeet: "rose",
 };
 
-function SourcesSection() {
+function SourcesPane({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   const [sources, setSources] = useState<JobSource[] | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const email = s.onboarding.email;
   const [url, setUrl] = useState("");
   const [showHarvested, setShowHarvested] = useState(false);
   const [tests, setTests] = useState<Record<string, string>>({});
@@ -686,7 +881,16 @@ function SourcesSection() {
     }
   };
 
-  const row = (src: JobSource) => (
+  const row = (src: JobSource) =>
+    src.type === "gmail" && !email.connected ? (
+      // Never show Gmail as an active source while email sync is off or not connected.
+      <li key={src.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+        <input type="checkbox" checked={false} disabled className="size-4" title="Connect Gmail first" />
+        <span className="font-medium text-slate-400">{src.name || src.id}</span>
+        <Badge tone="slate">Not Connected</Badge>
+        <span className="text-xs text-slate-500">Set up in Gmail Inbox Sync above.</span>
+      </li>
+    ) : (
     <li key={src.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
       <input type="checkbox" checked={src.enabled} onChange={() => toggle(src)} className="size-4 accent-sky-700" title={src.enabled ? "Enabled" : "Disabled"} />
       <span className={`font-medium ${src.enabled ? "text-slate-900" : "text-slate-400 line-through"}`}>{src.name || src.id}</span>
@@ -699,12 +903,12 @@ function SourcesSection() {
       {tests[src.id] && <span className="text-xs text-slate-500">{tests[src.id]}</span>}
       <div className="ml-auto flex gap-1">
         {!["gmail", "pitango", "shushu"].includes(src.type) && (
-          <Button variant="ghost" onClick={() => test(src)} title="Test Scrape">
+          <Button size="sm" variant="ghost" onClick={() => test(src)} title="Test Scrape">
             <FlaskConical className="size-4" />
           </Button>
         )}
         {src.kind === "custom" && (
-          <Button
+          <Button size="sm"
             variant="ghost"
             onClick={() =>
               run("delete", async () => {
@@ -719,46 +923,129 @@ function SourcesSection() {
         )}
       </div>
     </li>
-  );
+    );
 
   const main = sources?.filter((x) => x.kind !== "harvested") ?? [];
   const harvested = sources?.filter((x) => x.kind === "harvested") ?? [];
   return (
-    <Section id="settings-sources" title="Job Sources" subtitle={sources ? `${sources.filter((x) => x.enabled).length} of ${sources.length} enabled` : ""} defaultOpen={false}>
-      <div className="flex gap-2">
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste any careers or ATS board URL (Greenhouse, Lever, Comeet, Ashby, Workable, or a careers page)" className={input} />
-        <Button
-          variant="primary"
-          disabled={busy !== null || !url.trim()}
-          onClick={() =>
-            run("add", async () => {
-              const d = await api<{ source: JobSource }>("/api/sources", { method: "POST", json: { url } });
-              setUrl("");
-              await load();
-              return `Added ${d.source.name} (${d.source.type}). Test Scrape to check it.`;
-            })
-          }
-        >
-          {busy === "add" ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Add Job Source ➕
+    <>
+      <Section id="add-source" title="Job sources" subtitle={`${s.onboarding.atsBoards} company ATS boards are scanned automatically. Add any other company here.`}>
+        <div className="flex gap-2">
+          <input id="source-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a careers page or ATS board URL (Greenhouse, Lever, Ashby, Workable, Comeet…)" className={input} />
+          <Button
+            variant="primary"
+            className="shrink-0"
+            disabled={busy !== null || !url.trim()}
+            onClick={() =>
+              run("add", async () => {
+                const d = await api<{ source: JobSource }>("/api/sources", { method: "POST", json: { url } });
+                setUrl("");
+                await load();
+                onSaved();
+                return `Added ${d.source.name} (${d.source.type}). Test it in Advanced Options below.`;
+              })
+            }
+          >
+            {busy === "add" ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Add Job Source
+          </Button>
+        </div>
+        <Msg m={msg} />
+      </Section>
+
+      <Section
+        id="gmail"
+        title="Gmail Inbox Sync (Optional)"
+        subtitle="Pull job alert emails & auto-detect interview invites and rejections."
+        right={
+          <div className="flex shrink-0 items-center gap-2">
+            {email.connected ? <Badge tone="emerald">Connected</Badge> : <Badge tone="slate">Not Connected</Badge>}
+            <Button
+              variant={email.connected ? "secondary" : "primary"}
+              onClick={async () => {
+                if (!email.enabled) {
+                  await api("/api/settings/email", { method: "PUT", json: { enabled: true } });
+                  onSaved();
+                }
+                setEmailOpen((o) => !o);
+              }}
+            >
+              {email.connected ? (emailOpen ? "Close" : "Manage") : emailOpen ? "Close" : "Connect Gmail"}
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm text-slate-600">
+          {email.connected
+            ? "Scans read your job-alert emails, and the Applied Radar updates statuses from recruiter replies."
+            : "ATS job boards work without email. Connect Gmail (or any inbox over IMAP) to also read job-alert emails and track replies automatically."}
+        </p>
+      </Section>
+      {emailOpen && <EmailSection s={s} onSaved={onSaved} />}
+
+      <Advanced>
+        <ScheduleSection />
+        <div className="space-y-2 border-t border-slate-100 pt-4">
+          <p className="text-sm font-medium text-slate-800">All sources {sources ? `(${sources.filter((x) => x.enabled).length} of ${sources.length} enabled)` : ""}</p>
+          {!sources ? (
+            <Loader2 className="size-4 animate-spin text-slate-400" />
+          ) : (
+            <>
+              <ul className="divide-y divide-slate-100 rounded-lg ring-1 ring-slate-200">{main.map(row)}</ul>
+              {harvested.length > 0 && (
+                <div>
+                  <button onClick={() => setShowHarvested((v) => !v)} className="flex items-center gap-1 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-slate-400 hover:text-slate-600">
+                    <ChevronDown className={`size-3.5 transition ${showHarvested ? "" : "-rotate-90"}`} /> Company ATS boards ({harvested.filter((x) => x.enabled).length}/{harvested.length} enabled)
+                  </button>
+                  {showHarvested && <ul className="mt-2 max-h-96 divide-y divide-slate-100 overflow-y-auto rounded-lg ring-1 ring-slate-200">{harvested.map(row)}</ul>}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </Advanced>
+    </>
+  );
+}
+
+/** Job Sources & Schedule → Advanced: optional automatic daily / weekday scans (launchd on macOS, cron elsewhere). */
+function ScheduleSection() {
+  type Sched = { enabled: boolean; time: string; days: "daily" | "weekdays"; method: "launchd" | "cron"; lastRun: string | null };
+  const [sch, setSch] = useState<Sched | null>(null);
+  const { busy, msg, run } = useAction();
+  useEffect(() => {
+    api<Sched>("/api/schedule").then(setSch);
+  }, []);
+  if (!sch) return <Loader2 className="size-4 animate-spin text-slate-400" />;
+  const save = (next: Sched) =>
+    run("schedule", async () => {
+      const d = await api<Sched>("/api/schedule", { method: "PUT", json: { enabled: next.enabled, time: next.time, days: next.days } });
+      setSch(d);
+      return d.enabled ? `Scheduled: ${d.days === "weekdays" ? "Monday–Friday" : "every day"} at ${d.time} (${d.method === "launchd" ? "macOS launchd" : "cron"}). Your Mac must be awake.` : "Scheduled scans are off.";
+    });
+  return (
+    <div className="space-y-2">
+      <label className="flex items-start gap-3 text-sm">
+        <input type="checkbox" checked={sch.enabled} onChange={(e) => save({ ...sch, enabled: e.target.checked })} disabled={busy !== null} className="mt-0.5 size-4 accent-sky-700" />
+        <span>
+          <span className="font-medium text-slate-800">Scheduled Auto-Scan</span>
+          <span className="block text-xs text-slate-500">
+            Runs a scan automatically, so Daily Triage is ready when you sit down. {sch.lastRun ? `Last scheduled run: ${new Date(sch.lastRun).toLocaleString()}.` : ""}
+          </span>
+        </span>
+      </label>
+      <div className="flex flex-wrap items-center gap-2 pl-7 text-sm">
+        <select value={sch.days} onChange={(e) => setSch({ ...sch, days: e.target.value as Sched["days"] })} className={`${input} !w-36`}>
+          <option value="weekdays">Weekdays</option>
+          <option value="daily">Every day</option>
+        </select>
+        <span className="text-slate-500">at</span>
+        <input type="time" value={sch.time} onChange={(e) => setSch({ ...sch, time: e.target.value })} className={`${input} !w-32`} />
+        <Button onClick={() => save({ ...sch, enabled: true })} disabled={busy !== null}>
+          {busy === "schedule" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} {sch.enabled ? "Update schedule" : "Turn on"}
         </Button>
       </div>
       <Msg m={msg} />
-      {!sources ? (
-        <Loader2 className="size-4 animate-spin text-slate-400" />
-      ) : (
-        <>
-          <ul className="divide-y divide-slate-100 rounded-lg ring-1 ring-slate-200">{main.map(row)}</ul>
-          {harvested.length > 0 && (
-            <div>
-              <button onClick={() => setShowHarvested((v) => !v)} className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400 hover:text-slate-600">
-                <ChevronDown className={`size-3.5 transition ${showHarvested ? "" : "-rotate-90"}`} /> Company ATS boards found automatically ({harvested.filter((x) => x.enabled).length}/{harvested.length} enabled)
-              </button>
-              {showHarvested && <ul className="mt-2 max-h-96 divide-y divide-slate-100 overflow-y-auto rounded-lg ring-1 ring-slate-200">{harvested.map(row)}</ul>}
-            </div>
-          )}
-        </>
-      )}
-    </Section>
+    </div>
   );
 }
 
@@ -785,7 +1072,7 @@ function EmailSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   return (
     <Section
       id="settings-email"
-      title="Email Inbox Sync"
+      title="Email connection setup"
       subtitle={enabled ? `On · ${provider === "imap" ? "IMAP" : "Gmail (Google sign-in)"} · scans "${s.email.label}"` : "Off · Optional — ATS job boards work without email"}
       defaultOpen={false}
     >
@@ -911,13 +1198,45 @@ function EmailSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
 }
 
 // ---------- 7. PDF & tailoring ----------
-function PdfAndTailoringSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
+/** AI Engine → Advanced: rules applied to every tailored CV (saved into user_config.json tailoring). */
+function TailoringRules({ s, onSaved }: { s: Settings; onSaved: () => void }) {
+  const [instructions, setInstructions] = useState(s.config.tailoring.custom_instructions);
+  const [forbidden, setForbidden] = useState(s.config.tailoring.forbidden_strings.join("\n"));
+  const { busy, msg, run } = useAction();
+  return (
+    <div className="space-y-3 border-t border-slate-100 pt-4">
+      <div className="grid gap-3 md:grid-cols-2">
+        <Field label="Custom tailoring instructions" hint="Extra rules for every tailored CV. They never override factual accuracy.">
+          <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={4} placeholder="e.g. Keep the summary under 60 words." className={input} />
+        </Field>
+        <Field label="Forbidden strings" hint="One per line. Never included in a CV or letter (e.g. a portfolio domain).">
+          <textarea value={forbidden} onChange={(e) => setForbidden(e.target.value)} rows={4} className={`${input} font-mono text-xs`} />
+        </Field>
+      </div>
+      <Button
+        disabled={busy !== null}
+        onClick={() =>
+          run("rules", async () => {
+            await api("/api/settings", { method: "PUT", json: { tailoring: { custom_instructions: instructions, forbidden_strings: forbidden.split("\n") } } });
+            onSaved();
+            return "Saved. The next tailored CV follows these rules.";
+          })
+        }
+      >
+        {busy === "rules" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save rules
+      </Button>
+      <Msg m={msg} />
+    </div>
+  );
+}
+
+/** Advanced & PDF Styling: font, size and target length of the exported PDF. */
+function PdfStyleSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   const [pdf, setPdf] = useState(s.config.pdf);
-  const [t, setT] = useState({ ...s.config.tailoring, forbidden: s.config.tailoring.forbidden_strings.join("\n") });
   const { busy, msg, run } = useAction();
   const sizes = [8.5, 9, 9.5, 10];
   return (
-    <Section id="settings-tailoring" title="PDF Layout, Tailoring Rules & Personal Voice" subtitle={`${pdf.font} ${pdf.font_size_pt}pt · ${pdf.word_min}-${pdf.word_max} words`} defaultOpen={false}>
+    <Section id="pdf-style" title="PDF styling" subtitle={`${pdf.font} ${pdf.font_size_pt}pt · ${pdf.word_min}-${pdf.word_max} words`}>
       <div className="grid gap-3 md:grid-cols-4">
         <Field label="PDF font (ATS-safe)">
           <select value={pdf.font} onChange={(e) => setPdf({ ...pdf, font: e.target.value })} className={input}>
@@ -944,23 +1263,40 @@ function PdfAndTailoringSection({ s, onSaved }: { s: Settings; onSaved: () => vo
           <input type="number" value={pdf.word_max} onChange={(e) => setPdf({ ...pdf, word_max: Number(e.target.value) })} className={input} />
         </Field>
       </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        <Field label="Core positioning pillars" hint="The generator ranks which 2-3 of these each job emphasizes.">
-          <textarea value={t.pillars} onChange={(e) => setT({ ...t, pillars: e.target.value })} rows={5} className={input} />
-        </Field>
-        <Field label="Forbidden URLs / strings" hint="One per line. Stripped from every CV and letter (e.g. a portfolio domain).">
-          <textarea value={t.forbidden} onChange={(e) => setT({ ...t, forbidden: e.target.value })} rows={5} className={`${input} font-mono text-xs`} />
-        </Field>
-      </div>
-      <Field label="Custom CV instructions" hint="Extra rules for every tailored CV (they never override factual accuracy).">
-        <textarea value={t.custom_instructions} onChange={(e) => setT({ ...t, custom_instructions: e.target.value })} rows={3} className={input} />
+      <Button
+        variant="primary"
+        disabled={busy !== null}
+        onClick={() =>
+          run("save", async () => {
+            await api("/api/settings", { method: "PUT", json: { pdf } });
+            onSaved();
+            return "Saved. style.css was updated; the next PDF uses the new font and length.";
+          })
+        }
+      >
+        {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save
+      </Button>
+      <Msg m={msg} />
+    </Section>
+  );
+}
+
+/** Advanced & PDF Styling: positioning pillars and writing-voice examples for cover letters / outreach notes. */
+function VoiceSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
+  const t0 = s.config.tailoring;
+  const [t, setT] = useState({ pillars: t0.pillars, cover_letter_examples: t0.cover_letter_examples, outreach_examples: t0.outreach_examples });
+  const { busy, msg, run } = useAction();
+  return (
+    <Section id="voice" title="Positioning & personal voice" subtitle="Optional: helps the AI emphasize the right strengths and write cover letters and notes in your voice.">
+      <Field label="Core positioning pillars" hint="The tailoring ranks which 2-3 of these each job emphasizes.">
+        <textarea value={t.pillars} onChange={(e) => setT({ ...t, pillars: e.target.value })} rows={4} placeholder={"e.g.\n1. Data-driven growth\n2. Building teams from zero"} className={input} />
       </Field>
       <div className="grid gap-3 md:grid-cols-2">
         <Field label="Cover letter style examples" hint="Paste letters you wrote yourself. The AI matches the tone, never the content.">
-          <textarea value={t.cover_letter_examples} onChange={(e) => setT({ ...t, cover_letter_examples: e.target.value })} rows={9} className={`${input} text-xs`} />
+          <textarea value={t.cover_letter_examples} onChange={(e) => setT({ ...t, cover_letter_examples: e.target.value })} rows={8} className={`${input} text-xs`} />
         </Field>
-        <Field label="Personal outreach note style examples" hint="Short DMs / emails in your own voice.">
-          <textarea value={t.outreach_examples} onChange={(e) => setT({ ...t, outreach_examples: e.target.value })} rows={9} className={`${input} text-xs`} />
+        <Field label="Outreach note style examples" hint="Short DMs or emails in your own voice.">
+          <textarea value={t.outreach_examples} onChange={(e) => setT({ ...t, outreach_examples: e.target.value })} rows={8} className={`${input} text-xs`} />
         </Field>
       </div>
       <Button
@@ -968,21 +1304,9 @@ function PdfAndTailoringSection({ s, onSaved }: { s: Settings; onSaved: () => vo
         disabled={busy !== null}
         onClick={() =>
           run("save", async () => {
-            await api("/api/settings", {
-              method: "PUT",
-              json: {
-                pdf,
-                tailoring: {
-                  pillars: t.pillars,
-                  forbidden_strings: t.forbidden.split("\n").map((x) => x.trim()).filter(Boolean),
-                  custom_instructions: t.custom_instructions,
-                  cover_letter_examples: t.cover_letter_examples,
-                  outreach_examples: t.outreach_examples,
-                },
-              },
-            });
+            await api("/api/settings", { method: "PUT", json: { tailoring: t } });
             onSaved();
-            return "Saved. style.css was updated; the next generated CV uses the new font and rules.";
+            return "Saved.";
           })
         }
       >

@@ -49,16 +49,11 @@ DEFAULTS = {
     "email": "",
     "phone": "",
     "linkedin_url": "",
-    "target_roles": ["product manager", "product lead", "head of product", "group pm", "principal pm", "staff pm"],
-    "negative_keywords": [
-        "gaming", "casino", "poker", "slots", "game designer", "unity", "unreal",
-        "hardware", "silicon", "asic", "fpga", "firmware", "embedded",
-        "product marketing", "pmm", "project manager", "program manager",
-    ],
-    "excluded_companies": [
-        "monday", "monday.com", "palo alto", "palo alto networks", "wix", "microsoft", "google", "meta", "nvidia",
-        "check point", "checkpoint", "sentinelone", "akamai", "servicenow", "applied materials", "walkme", "sap",
-    ],
+    # New installs start neutral: the dashboard asks for target roles before the first scan.
+    "target_roles": [],
+    "negative_keywords": [],
+    "excluded_companies": [],
+    "location_filter": "Israel",  # comma-separated places a job's location must mention; "" = anywhere
     "years_experience": None,
     "email_enabled": False,           # optional: ATS job boards work without email (Settings → Email Inbox Sync)
     "email_provider": "gmail_oauth",  # or "imap" (credentials in dashboard/.env.local)

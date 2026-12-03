@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { CV_DIR } from "./folders";
+import { pythonBin } from "./python";
 
 /** ~/CV/user_config.json (personal, git-ignored). Python reads the same file through ~/CV/cv_config.py. */
 export const USER_CONFIG_PATH = path.join(CV_DIR, "user_config.json");
@@ -32,6 +33,8 @@ export type UserConfig = {
   excluded_companies: string[];
   years_experience: number | null;
   email_enabled: boolean; // optional feature, off for new installs
+  scan_schedule?: { enabled: boolean; time: string; days: "daily" | "weekdays" }; // optional auto-scan (lib/server/schedule.ts)
+  location_filter: string; // comma-separated places a job's location must mention; "" = anywhere
   email_provider: "gmail_oauth" | "imap";
   email_label: string;
   gmail_alerts_label: string;
@@ -51,6 +54,7 @@ const DEFAULTS: Omit<UserConfig, "job_sources" | "target_roles" | "negative_keyw
   linkedin_url: "",
   years_experience: null,
   email_enabled: false,
+  location_filter: "Israel",
   email_provider: "gmail_oauth",
   email_label: "INBOX",
   gmail_alerts_label: "Jobs_Alerts",
@@ -62,7 +66,7 @@ const DEFAULTS: Omit<UserConfig, "job_sources" | "target_roles" | "negative_keyw
 export function ensureUserConfig(): boolean {
   if (fs.existsSync(USER_CONFIG_PATH)) return false;
   try {
-    const out = execFileSync("python3", [path.join(CV_DIR, "cv_config.py"), "init"], { cwd: CV_DIR, encoding: "utf8", timeout: 20_000 });
+    const out = execFileSync(pythonBin(), [path.join(CV_DIR, "cv_config.py"), "init"], { cwd: CV_DIR, encoding: "utf8", timeout: 20_000 });
     return Boolean(JSON.parse(out.trim().split("\n").pop() ?? "{}").created);
   } catch {
     return false;

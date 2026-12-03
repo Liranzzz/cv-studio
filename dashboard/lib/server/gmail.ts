@@ -6,6 +6,7 @@ import { envWithLocal } from "./envLocal";
 import { CV_DIR, readTracker, writeTracker } from "./folders";
 import { llmJson } from "./llm";
 import { candidateName, readUserConfig } from "./userConfig";
+import { pythonBin } from "./python";
 
 const STATE_PATH = path.join(CV_DIR, "_gmail_sync_state.json");
 
@@ -20,7 +21,7 @@ export function runSyncScript<T>(args: string[] = []): Promise<T> {
   if (!readUserConfig().email_enabled && !args.includes("--test") && !args.includes("--labels")) return Promise.reject(new Error(EMAIL_OFF_MESSAGE));
   return new Promise((resolve, reject) => {
     // .env.local carries the optional IMAP credentials (EMAIL_IMAP_HOST / EMAIL_ADDRESS / EMAIL_APP_PASSWORD).
-    const proc = spawn("python3", [path.join(CV_DIR, "sync_gmail.py"), ...args], { cwd: CV_DIR, env: envWithLocal() });
+    const proc = spawn(pythonBin(), [path.join(CV_DIR, "sync_gmail.py"), ...args], { cwd: CV_DIR, env: envWithLocal() });
     let out = "";
     let err = "";
     const timer = setTimeout(() => {

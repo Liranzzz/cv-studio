@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { CURRENT_CV_FILE_RE, CV_DIR } from "./folders";
+import { toolPath } from "./python";
 import { readUserConfig } from "./userConfig";
 
 const run = promisify(execFile);
@@ -74,7 +75,8 @@ export function sanitizeCvText(md: string): string {
 
 const ENV = {
   ...process.env,
-  PATH: `/opt/homebrew/bin:/Library/Frameworks/Python.framework/Versions/3.14/bin:${process.env.PATH ?? ""}`,
+  // ~/CV/.venv first (setup.sh installs weasyprint there), then Homebrew and a python.org install's scripts.
+  PATH: toolPath(`/Library/Frameworks/Python.framework/Versions/Current/bin:${process.env.PATH ?? ""}`),
   // WeasyPrint on this Mac (Apple Silicon, Homebrew Pango) can't find its native libraries without this.
   DYLD_FALLBACK_LIBRARY_PATH: "/opt/homebrew/lib",
 };

@@ -4,6 +4,7 @@ import path from "node:path";
 import { COOLDOWN_DAYS } from "@/lib/types";
 import { CANDIDATES_PATH, CV_DIR, findFolderForCompany, listCompanyFolders, normalizeCompany } from "./folders";
 import { readIgnored, writeIgnored } from "./jobs";
+import { pythonBin } from "./python";
 export { seniorityFlag } from "./jobs";
 
 export const COOLDOWN_HISTORY_PATH = path.join(CV_DIR, "_cooldown_history.json");
@@ -66,7 +67,7 @@ export function fetchJobPage(url: string): Promise<{ company: string; title: str
     "print(json.dumps(r or {'error': fj.SKIPPED[-1]['reason'] if fj.SKIPPED else 'unreadable page'}))",
   ].join("\n");
   return new Promise((resolve, reject) => {
-    const proc = spawn("python3", ["-c", code, url], { cwd: CV_DIR });
+    const proc = spawn(pythonBin(), ["-c", code, url], { cwd: CV_DIR });
     let out = "";
     let err = "";
     const timer = setTimeout(() => {

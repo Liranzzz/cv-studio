@@ -5,6 +5,7 @@ import { Check, ChevronDown, ChevronUp, ExternalLink, FileEdit, Link2, Loader2, 
 import { DOMAIN_TAGS, type DomainTag, type Job, type RejectedJob } from "@/lib/types";
 import { AddJobPanel } from "./AddJobPanel";
 import { ExtrasCheckboxes, type ExtraOptions } from "./DocPanel";
+import type { Onboarding } from "./SetupChecklist";
 import { Badge, Button } from "./ui";
 
 export type GenState = { status: "generating" } | { status: "done"; folder: string; cvFile: string } | { status: "error"; message: string };
@@ -23,9 +24,13 @@ type Props = {
   hasScanned: boolean;
   scanning: boolean;
   onRunScan: () => void;
+  onboarding: Onboarding | null;
+  onSetup: () => void;
+  onSandbox: () => void;
+  sampleBusy: boolean;
 };
 
-export function TriageTab({ jobs, gen, onGenerate, onReject, onOpenEditor, onAdded, rejected, onRestore, extras, onExtrasChange, hasScanned, scanning, onRunScan }: Props) {
+export function TriageTab({ jobs, gen, onGenerate, onReject, onOpenEditor, onAdded, rejected, onRestore, extras, onExtrasChange, hasScanned, scanning, onRunScan, onboarding, onSetup, onSandbox, sampleBusy }: Props) {
   const [showRejected, setShowRejected] = useState(false);
   const [addSignal, setAddSignal] = useState(0);
   const [query, setQuery] = useState("");
@@ -106,7 +111,22 @@ export function TriageTab({ jobs, gen, onGenerate, onReject, onOpenEditor, onAdd
 
       {showRejected && rejected.length > 0 && <RejectedDrawer rejected={rejected} onRestore={onRestore} onClose={() => setShowRejected(false)} />}
 
-      {jobs.length === 0 ? (
+      {jobs.length === 0 && onboarding && !onboarding.complete ? (
+        <div className="rounded-xl bg-white px-6 py-12 text-center ring-1 ring-slate-200">
+          <p className="text-base font-semibold text-slate-900">Two quick steps and your Daily Triage fills itself</p>
+          <p className="mx-auto mt-1 max-w-xl text-sm text-slate-500">
+            Add your Master CV and the roles you&apos;re looking for. Scans then match new openings from {onboarding.atsBoards}+ company job boards, with no AI tokens used.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Button variant="primary" onClick={onSetup}>
+              Step 1: Add Master CV &amp; Target Roles →
+            </Button>
+            <Button variant="secondary" onClick={onSandbox} disabled={sampleBusy}>
+              {sampleBusy ? <Loader2 className="size-4 animate-spin" /> : null} Or Test Instant CV Tailoring (Sandbox) ✨
+            </Button>
+          </div>
+        </div>
+      ) : jobs.length === 0 ? (
         <div className="rounded-xl bg-white px-6 py-12 text-center ring-1 ring-slate-200">
           <p className="text-base font-semibold text-slate-900">{hasScanned ? "Inbox zero: no new roles right now" : "Your Daily Triage is empty"}</p>
           <p className="mx-auto mt-1 max-w-xl text-sm text-slate-500">
@@ -282,24 +302,24 @@ function JobCard({ n, job, gen, onGenerate, onReject, onOpenEditor }: {
         <div className="flex shrink-0 items-center gap-2">
           {done ? (
             <>
-              <Button variant="success" disabled>
+              <Button size="sm" variant="success" disabled>
                 <Check className="size-4" /> Generated ✓
               </Button>
-              <Button variant="secondary" onClick={() => onOpenEditor(done.folder, done.cvFile)}>
+              <Button size="sm" variant="secondary" onClick={() => onOpenEditor(done.folder, done.cvFile)}>
                 <FileEdit className="size-4" /> Open in Editor
               </Button>
             </>
           ) : gen?.status === "generating" ? (
-            <Button variant="primary" disabled>
+            <Button size="sm" variant="primary" disabled>
               <Loader2 className="size-4 animate-spin" /> Tailoring CV…
             </Button>
           ) : (
             <>
-              <Button variant="primary" onClick={onGenerate}>
+              <Button size="sm" variant="primary" onClick={onGenerate}>
                 {gen?.status === "error" ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />}
                 {gen?.status === "error" ? "Retry" : "Approve & Generate CV"}
               </Button>
-              <Button variant="ghost" onClick={onReject} title="Reject (adds to _ignored_jobs.json)">
+              <Button size="sm" variant="ghost" onClick={onReject} title="Reject (adds to _ignored_jobs.json)">
                 <X className="size-4" /> Reject
               </Button>
             </>
