@@ -161,3 +161,18 @@ export const isDraft = (folder: CompanyFolder) => folder.status === "Draft";
 export function folderNameFor(company: string) {
   return company.replace(/[^A-Za-z0-9 .&+-]/g, "").trim().replace(/\s+/g, "_") || "Unknown_Company";
 }
+
+/**
+ * Writing files bumps a folder's modified date, which is the cooldown clock for tracker entries without applied_at.
+ * Call before rewriting a CV so the write never restarts (or starts) a cooldown. Draft stays Draft.
+ */
+export function pinCooldownClock(folder: string) {
+  const before = listCompanyFolders().find((f) => f.name === folder);
+  const tracker = readTracker();
+  const prev = tracker[folder];
+  if (before && prev?.status !== "Draft" && !prev?.applied_at && before.appliedAt) {
+    tracker[folder] = { status: prev?.status ?? "Applied", applied_at: before.appliedAt, job_url: prev?.job_url ?? null };
+    writeTracker(tracker);
+  }
+  return prev;
+}

@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { envWithLocal } from "./envLocal";
+import { envWithLocal, readEnvLocal } from "./envLocal";
 import { CV_DIR, readTracker } from "./folders";
 import { aiSettings } from "./llm";
 import { readUserConfig, type UserConfig } from "./userConfig";
@@ -27,15 +28,27 @@ export function masterCvState(): "missing" | "template" | "ok" {
   return "ok";
 }
 
-/** The 4-step setup checklist shown on Profile & Settings (and as the onboarding banner). */
+/** Email sync is on and usable: Gmail sign-in token present, or IMAP address + app password saved. */
+export function emailConnected(cfg: UserConfig = readUserConfig()) {
+  if (!cfg.email_enabled) return false;
+  if (cfg.email_provider === "imap") {
+    const env = readEnvLocal();
+    return Boolean(env.EMAIL_ADDRESS && env.EMAIL_APP_PASSWORD);
+  }
+  return fs.existsSync(path.join(os.homedir(), ".gmail-mcp", "credentials.json"));
+}
+
+/** The 4-step setup checklist shown on the main view (until done or dismissed) and on Profile & Settings. */
 export function onboardingStatus(cfg: UserConfig = readUserConfig()) {
   const steps = {
     aiKey: aiSettings().hasKey,
     masterCv: masterCvState() === "ok",
-    pastApplications: Object.keys(readTracker()).length > 0,
-    rolesAndSources: cfg.target_roles.length > 0 && cfg.job_sources.some((s) => s.enabled),
+    // The starter config already lists PM roles, so "configured" also needs the user's own name.
+    searchProfile: Boolean(cfg.full_name.trim()) && cfg.target_roles.length > 0,
+    // Built-in boards are presets; a source counts once the user adds a company board / careers page or connects email.
+    firstSource: cfg.job_sources.some((s) => s.enabled && !s.builtin) || emailConnected(cfg),
   };
-  return { steps, complete: Object.values(steps).every(Boolean), masterCv: masterCvState() };
+  return { steps, complete: Object.values(steps).every(Boolean), masterCv: masterCvState(), hasTracker: Object.keys(readTracker()).length > 0 };
 }
 
 /** Write the chosen PDF font and size into ~/CV/style.css (the html/body font-family and the body font-size). */

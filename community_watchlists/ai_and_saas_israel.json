@@ -1,0 +1,189 @@
+{
+  "name": "AI & B2B SaaS — Israel",
+  "description": "Israeli AI, SaaS, fintech and platform companies with public ATS boards.",
+  "region": "Israel",
+  "verified": "2026-12-03",
+  "companies": [
+    {
+      "company": "Similarweb",
+      "ats": "greenhouse",
+      "slug": "similarweb"
+    },
+    {
+      "company": "Riskified",
+      "ats": "greenhouse",
+      "slug": "riskified"
+    },
+    {
+      "company": "Taboola",
+      "ats": "greenhouse",
+      "slug": "taboola"
+    },
+    {
+      "company": "AppsFlyer",
+      "ats": "greenhouse",
+      "slug": "appsflyer"
+    },
+    {
+      "company": "Connecteam",
+      "ats": "greenhouse",
+      "slug": "connecteam"
+    },
+    {
+      "company": "Datarails",
+      "ats": "greenhouse",
+      "slug": "datarails"
+    },
+    {
+      "company": "Duda",
+      "ats": "greenhouse",
+      "slug": "duda"
+    },
+    {
+      "company": "Forter",
+      "ats": "greenhouse",
+      "slug": "forter"
+    },
+    {
+      "company": "Obligo",
+      "ats": "greenhouse",
+      "slug": "obligo"
+    },
+    {
+      "company": "Pagaya",
+      "ats": "greenhouse",
+      "slug": "pagaya"
+    },
+    {
+      "company": "Pagaya",
+      "ats": "greenhouse",
+      "slug": "pagayais"
+    },
+    {
+      "company": "Payoneer",
+      "ats": "greenhouse",
+      "slug": "payoneer"
+    },
+    {
+      "company": "Tomorrow.io",
+      "ats": "greenhouse",
+      "slug": "tomorrow"
+    },
+    {
+      "company": "Unframe",
+      "ats": "greenhouse",
+      "slug": "unframe"
+    },
+    {
+      "company": "Via",
+      "ats": "greenhouse",
+      "slug": "via"
+    },
+    {
+      "company": "Yotpo",
+      "ats": "greenhouse",
+      "slug": "yotpo"
+    },
+    {
+      "company": "Bringg",
+      "ats": "greenhouse",
+      "slug": "bringg"
+    },
+    {
+      "company": "Lemonade",
+      "ats": "ashby",
+      "slug": "lemonade"
+    },
+    {
+      "company": "HoneyBook",
+      "ats": "ashby",
+      "slug": "honeybook"
+    },
+    {
+      "company": "Venn",
+      "ats": "ashby",
+      "slug": "venn"
+    },
+    {
+      "company": "Wonderful",
+      "ats": "ashby",
+      "slug": "wonderful"
+    },
+    {
+      "company": "Lumana",
+      "ats": "ashby",
+      "slug": "lumana"
+    },
+    {
+      "company": "Pencil",
+      "ats": "ashby",
+      "slug": "pencil"
+    },
+    {
+      "company": "Snappy",
+      "ats": "ashby",
+      "slug": "snappy"
+    },
+    {
+      "company": "Stigg",
+      "ats": "ashby",
+      "slug": "stigg"
+    },
+    {
+      "company": "Sweep",
+      "ats": "ashby",
+      "slug": "sweep"
+    },
+    {
+      "company": "Novidea",
+      "ats": "ashby",
+      "slug": "novidea"
+    },
+    {
+      "company": "Tonkean",
+      "ats": "lever",
+      "slug": "tonkean"
+    },
+    {
+      "company": "Guesty",
+      "ats": "comeet",
+      "slug": "guesty",
+      "uid": "10.000"
+    },
+    {
+      "company": "Personetics",
+      "ats": "comeet",
+      "slug": "personetics",
+      "uid": "83.00A"
+    },
+    {
+      "company": "Buildots",
+      "ats": "comeet",
+      "slug": "buildots",
+      "uid": "36.004"
+    },
+    {
+      "company": "EX.CO",
+      "ats": "comeet",
+      "slug": "exco",
+      "uid": "F0.005"
+    },
+    {
+      "company": "Zencity",
+      "ats": "comeet",
+      "slug": "zencity",
+      "uid": "56.00B"
+    },
+    {
+      "company": "HyperGuest",
+      "ats": "comeet",
+      "slug": "hyperguest",
+      "uid": "09.00B"
+    },
+    {
+      "company": "REAL",
+      "ats": "workable",
+      "slug": "real-dev-inc"
+    }
+  ]
+}

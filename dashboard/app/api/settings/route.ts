@@ -1,5 +1,5 @@
 import { readEnvLocal, maskKey } from "@/lib/server/envLocal";
-import { MODEL_SUGGESTIONS, aiSettings } from "@/lib/server/llm";
+import { aiSettings, claudeBin, providerOptions } from "@/lib/server/llm";
 import { PDF_FONTS, applyPdfStyle, onboardingStatus } from "@/lib/server/settings";
 import { readUserConfig, updateUserConfig, type UserConfig } from "@/lib/server/userConfig";
 
@@ -10,8 +10,9 @@ export async function GET() {
   const env = readEnvLocal();
   return Response.json({
     config: cfg,
-    ai: { provider: ai.provider, model: ai.model, hasKey: ai.hasKey, maskedKey: maskKey(ai.key), suggestions: MODEL_SUGGESTIONS },
+    ai: { provider: ai.provider, label: ai.label, model: ai.model, baseURL: ai.baseURL, hasKey: ai.hasKey, maskedKey: maskKey(ai.key), providers: providerOptions(), claudeCliInstalled: claudeBin() !== null },
     email: {
+      enabled: cfg.email_enabled,
       provider: cfg.email_provider,
       label: cfg.email_label,
       imap: { host: env.EMAIL_IMAP_HOST ?? "", port: env.EMAIL_IMAP_PORT ?? "", address: env.EMAIL_ADDRESS ?? "", hasPassword: Boolean(env.EMAIL_APP_PASSWORD) },

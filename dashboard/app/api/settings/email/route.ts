@@ -15,9 +15,14 @@ export async function GET(req: Request) {
 
 /** Save the email provider / label (user_config.json) and IMAP credentials (.env.local; empty password keeps the saved one). */
 export async function PUT(req: Request) {
-  const { provider, label, imap } = await req.json().catch(() => ({}));
+  const { enabled, provider, label, imap } = await req.json().catch(() => ({}));
+  // {enabled} alone is the on/off toggle (email sync is optional).
+  if (typeof enabled === "boolean" && provider === undefined) {
+    updateUserConfig({ email_enabled: enabled });
+    return Response.json({ ok: true, enabled });
+  }
   if (provider !== "gmail_oauth" && provider !== "imap") return Response.json({ error: "provider must be gmail_oauth or imap" }, { status: 400 });
-  updateUserConfig({ email_provider: provider, email_label: String(label || "INBOX").trim() });
+  updateUserConfig({ email_provider: provider, email_label: String(label || "INBOX").trim(), ...(typeof enabled === "boolean" ? { email_enabled: enabled } : {}) });
   if (imap && typeof imap === "object") {
     writeEnvLocal({
       EMAIL_IMAP_HOST: String(imap.host ?? "").trim(),

@@ -31,6 +31,7 @@ export type UserConfig = {
   negative_keywords: string[];
   excluded_companies: string[];
   years_experience: number | null;
+  email_enabled: boolean; // optional feature, off for new installs
   email_provider: "gmail_oauth" | "imap";
   email_label: string;
   gmail_alerts_label: string;
@@ -49,6 +50,7 @@ const DEFAULTS: Omit<UserConfig, "job_sources" | "target_roles" | "negative_keyw
   phone: "",
   linkedin_url: "",
   years_experience: null,
+  email_enabled: false,
   email_provider: "gmail_oauth",
   email_label: "INBOX",
   gmail_alerts_label: "Jobs_Alerts",

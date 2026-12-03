@@ -16,6 +16,8 @@ job_sources entries: {"id", "type", "name", "url"?, "enabled", "builtin"?, ...ty
   type "careers"        a generic careers page: url (job links are read from the page)
 An entry {"id": "<ats>:<slug>", "enabled": false} also disables a board harvested into _ats_watchlist.json.
 """
+from __future__ import annotations  # `X | None` annotations on Python 3.9 (macOS default)
+
 import json
 import os
 import sys
@@ -58,6 +60,7 @@ DEFAULTS = {
         "check point", "checkpoint", "sentinelone", "akamai", "servicenow", "applied materials", "walkme", "sap",
     ],
     "years_experience": None,
+    "email_enabled": False,           # optional: ATS job boards work without email (Settings → Email Inbox Sync)
     "email_provider": "gmail_oauth",  # or "imap" (credentials in dashboard/.env.local)
     "email_label": "INBOX",           # label / folder the application-email sync scans
     "gmail_alerts_label": "Jobs_Alerts",

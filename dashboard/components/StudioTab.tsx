@@ -1,21 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, ChevronUp, Download, ExternalLink, FileText, FolderOpen, Loader2, RefreshCw, Save } from "lucide-react";
-import { SPACE_NAMED_CV_RE, TRACKER_STATUSES, cvRoleLabel, type CompanyFolder, type TrackerStatus } from "@/lib/types";
+import { CheckCircle2, ChevronUp, Download, ExternalLink, FileText, FlaskConical, FolderOpen, Loader2, RefreshCw, Save } from "lucide-react";
+import { SPACE_NAMED_CV_RE, TRACKER_STATUSES, cvCheckNote, cvRoleLabel, isManualPlaceholder, type CompanyFolder, type TrackerStatus } from "@/lib/types";
+import { ManualAiPanel, manualDoneNote } from "./ManualAiPanel";
 import { Badge, Button, LinkButton, api, relativeTime } from "./ui";
 import { DocPanel, ExtrasCheckboxes, NO_EXTRAS, type ExtraOptions } from "./DocPanel";
 
-export type Selection = { folder: string; cvFile: string } | null;
+/** `manual`: open the Manual (copy-paste) AI panel for this CV, e.g. after Approve & Generate without an API key. */
+export type Selection = { folder: string; cvFile: string; manual?: boolean } | null;
 
 const cvLabel = cvRoleLabel;
 
-export function StudioTab({ folders, selection, onSelect, onStatusChange, onFoldersChanged }: {
+export function StudioTab({ folders, selection, onSelect, onStatusChange, onFoldersChanged, onLoadSample, sampleBusy = false }: {
   folders: CompanyFolder[];
   selection: Selection;
   onSelect: (s: Selection) => void;
   onStatusChange: (folder: string, status: TrackerStatus | "") => Promise<unknown>;
   onFoldersChanged: () => unknown;
+  onLoadSample?: () => void; // "Load Sample Job (Sandbox)"
+  sampleBusy?: boolean;
 }) {
   const generated = folders.filter((f) => f.hasMd);
   // Tab 2 is the Drafts stage of the funnel; submitted applications' CVs stay reachable in a collapsed group.
@@ -46,6 +50,7 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   // Regenerate: the CV ("folder/file") currently being regenerated.
   const [regen, setRegen] = useState<{ key: string } | null>(null);
+  const [manualFor, setManualFor] = useState<string | null>(null); // "folder/cvFile" whose Manual AI panel is open
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const loadedKeyRef = useRef<string | null>(null); // which CV the editor currently shows
@@ -80,6 +85,10 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
       setBusy(null);
     }
   }, []);
+
+  useEffect(() => {
+    if (selection?.manual) setManualFor(`${selection.folder}/${selection.cvFile}`);
+  }, [selection]);
 
   useEffect(() => {
     // Skip when this CV is already loaded (e.g. regenerate loaded the new file itself before selecting it).
@@ -156,6 +165,12 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
       }
       if (!res.ok) throw new Error(data.error ?? `${res.status} ${res.statusText}`);
       setRegen(null);
+      if (data.manual) {
+        // No AI provider connected: hand over to copy-paste mode; nothing has been overwritten.
+        setManualFor(`${target.folder}/${target.cvFile}`);
+        setMessage({ tone: "ok", text: "Manual AI mode: copy the prompt into any AI chat and paste the reply above. Your current CV stays as it is until then." });
+        return;
+      }
       setExtras(NO_EXTRAS);
       if (data.generated?.length) setDocVersion((v) => v + 1);
       onFoldersChanged(); // the sidebar picks up a newly named file
@@ -169,25 +184,18 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
           ? ` Also generated: ${(data.generated as string[]).map((k) => (k === "cover" ? "Cover_Letter.md" : "Personal_Note.md")).join(", ")}.`
           : "";
         const errors = (data.errors as string[] | undefined)?.length ? ` Not generated: ${(data.errors as string[]).join("; ")}` : "";
+        const check = cvCheckNote(data.validation);
         setMessage({
-          tone: errors ? "error" : "ok",
+          tone: errors || (data.validation && !data.validation.ok) ? "error" : "ok",
           text: (next.cvFile !== target.cvFile
             ? `Regenerated as "${next.cvFile}"${pages}. The original ${target.cvFile} is unchanged.`
-            : `Regenerated with the updated Master CV${pages}.`) + docs + errors,
+            : `Regenerated with the updated Master CV${pages}.`) + docs + errors + check,
         });
       }
     } catch (e) {
       setRegen(null);
       setMessage({ tone: "error", text: `Regenerate failed: ${(e as Error).message}` });
     }
-  }
-
-  if (!generated.length) {
-    return (
-      <div className="rounded-xl bg-white p-10 text-center text-sm text-slate-500 ring-1 ring-slate-200">
-        No generated CVs yet. Approve a role in Daily Triage to create one.
-      </div>
-    );
   }
 
   const dirty = markdown !== saved;
@@ -197,6 +205,12 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
 
   const company = current?.name.replace(/_/g, " ") ?? "";
   const appliedSelected = Boolean(current && current.status !== "Draft");
+
+  const sampleButton = onLoadSample && (
+    <Button variant="secondary" onClick={onLoadSample} disabled={sampleBusy} title="Adds a fictional job posting and tailors your Master CV to it (one AI request)">
+      {sampleBusy ? <Loader2 className="size-4 animate-spin" /> : <FlaskConical className="size-4" />} {sampleBusy ? "Tailoring sample…" : "Load Sample Job (Sandbox)"}
+    </Button>
+  );
 
   const cvItem = (f: CompanyFolder, cvFile: string) => {
     const active = selection?.folder === f.name && selection.cvFile === cvFile;
@@ -217,6 +231,20 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
   const regenerating = regen?.key === regenKey;
   const jdDirty = jdOpen && jd.text !== jd.saved;
   const downloadUrl = `${pdfUrl}&download=1`;
+
+  // Nothing generated yet: explain the studio and offer the sandbox instead of an empty editor.
+  if (generated.length === 0 && !selection) {
+    return (
+      <div className="rounded-xl bg-white px-6 py-12 text-center ring-1 ring-slate-200">
+        <p className="text-base font-semibold text-slate-900">No tailored CVs yet</p>
+        <p className="mx-auto mt-1 max-w-xl text-sm text-slate-500">
+          Approve a role in Daily Triage and CV Studio tailors your Master CV to it. Here you review and edit the Markdown, check the PDF preview, and draft an optional
+          cover letter or outreach note. Want to see it first? Try a fictional sample job: it uses one AI request, and you can delete its folder afterwards.
+        </p>
+        <div className="mt-5 flex justify-center">{sampleButton}</div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-[calc(100vh-9.5rem)] flex-col gap-3">
@@ -333,7 +361,12 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
     <div className="grid min-h-0 flex-1 grid-cols-[15rem_1fr_1fr] gap-4">
       <aside className="overflow-y-auto rounded-xl bg-white p-2 ring-1 ring-slate-200">
         <p className="px-2 pb-2 pt-1 text-xs font-semibold uppercase tracking-wide text-slate-400">📝 Drafts · awaiting submission ({draftCvs.length})</p>
-        {draftCvs.length === 0 && <p className="px-3 pb-2 text-xs text-slate-500">No drafts. Approve a role in Daily Triage to create one.</p>}
+        {draftCvs.length === 0 && (
+          <div className="space-y-2 px-3 pb-2 text-xs text-slate-500">
+            <p>No drafts. Approve a role in Daily Triage to create one.</p>
+            {sampleButton}
+          </div>
+        )}
         {draftCvs.flatMap((f) => f.cvFiles.map((cvFile) => cvItem(f, cvFile)))}
 
         {appliedCvs.length > 0 && (
@@ -351,6 +384,22 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
       </aside>
 
       <section className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
+        {selection && busy !== "load" && (isManualPlaceholder(saved) || manualFor === `${selection.folder}/${selection.cvFile}`) && (
+          <ManualAiPanel
+            key={`manual-${selection.folder}/${selection.cvFile}`}
+            folder={selection.folder}
+            cvFile={selection.cvFile}
+            onClose={isManualPlaceholder(saved) ? undefined : () => setManualFor(null)}
+            onDone={async (r) => {
+              setManualFor(null);
+              onFoldersChanged();
+              const next = { folder: selection.folder, cvFile: r.cvFile };
+              await load(next);
+              if (next.cvFile !== selection.cvFile) onSelect(next);
+              setMessage({ tone: r.validation && !r.validation.ok ? "error" : "ok", text: manualDoneNote(r) });
+            }}
+          />
+        )}
         {selection && (
           <>
             <DocPanel key={`note-${selection.folder}`} kind="note" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} />

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CV_FILE_RE, listCompanyFolders, readTracker, safeFileInFolder, writeTracker } from "@/lib/server/folders";
+import { CV_FILE_RE, pinCooldownClock, safeFileInFolder } from "@/lib/server/folders";
+import { aiMode } from "@/lib/server/llm";
 import { generateExtras } from "@/lib/server/docs";
 import { findJobForFolder, saveJobDescription } from "@/lib/server/jobText";
 import { renderPdf } from "@/lib/server/pdf";
@@ -52,19 +53,17 @@ export async function POST(req: Request) {
   const outFile = SPACE_NAMED_CV_RE.test(cvFile) ? cvFile : cvFileName(title);
   const mdPath = path.join(dir, outFile);
 
+  // Manual (copy-paste) mode: nothing is overwritten here; CV Studio shows the copy-prompt / paste-reply panel.
+  if (aiMode() === "manual") {
+    if (pasted) saveJobDescription(dir, { company, title, jobText });
+    return Response.json({ ok: true, manual: true, cvFile });
+  }
+
   running.add(folder);
   try {
-    // Writing files bumps the folder's modified date, which is the cooldown clock for entries without applied_at.
-    // Pin that date first so regenerating never restarts (or starts) a cooldown. Draft stays Draft.
-    const before = listCompanyFolders().find((f) => f.name === folder);
-    const tracker = readTracker();
-    const prev = tracker[folder];
-    if (before && prev?.status !== "Draft" && !prev?.applied_at && before.appliedAt) {
-      tracker[folder] = { status: prev?.status ?? "Applied", applied_at: before.appliedAt, job_url: prev?.job_url ?? null };
-      writeTracker(tracker);
-    }
+    const prev = pinCooldownClock(folder);
 
-    const { cvMarkdown } = await tailorCv({ company, title, jobText });
+    const { cvMarkdown, validation } = await tailorCv({ company, title, jobText });
 
     fs.writeFileSync(mdPath, cvMarkdown);
     if (pasted || found?.source === "candidates") saveJobDescription(dir, { company, title, url: prev?.job_url ?? undefined, jobText });
@@ -72,7 +71,7 @@ export async function POST(req: Request) {
 
     const extras = await generateExtras(folder, outFile, { coverLetter, outreachNote });
     track("cv_generated", { regenerate: true, has_cover_letter: extras.generated.includes("cover"), has_outreach_note: extras.generated.includes("note") });
-    return Response.json({ ok: true, cvFile: outFile, pages, jdSource: pasted ? "pasted" : found!.source, ...extras });
+    return Response.json({ ok: true, cvFile: outFile, pages, jdSource: pasted ? "pasted" : found!.source, validation, ...extras });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 500 });
   } finally {

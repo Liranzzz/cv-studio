@@ -7,6 +7,8 @@ import { generateExtras } from "@/lib/server/docs";
 import { saveJobDescription } from "@/lib/server/jobText";
 import { track } from "@/lib/server/telemetry";
 import { cvFileName, tailorCv } from "@/lib/server/tailor";
+import { aiMode } from "@/lib/server/llm";
+import { MANUAL_CV_PLACEHOLDER } from "@/lib/types";
 
 
 /**
@@ -21,8 +23,9 @@ export async function POST(req: Request) {
   const company = (raw.company ?? "").trim() || "Unknown company";
   const title = raw.title.replace(/\s+[@|].*$/, "").trim();
 
+  const manual = aiMode() === "manual";
   try {
-    const { cvMarkdown } = await tailorCv({ company, title, jobText: raw.raw_text });
+    const tailored = manual ? null : await tailorCv({ company, title, jobText: raw.raw_text });
 
     // Re-applications reuse the company's existing folder; new companies get a clean new one.
     const existing = findFolderForCompany(company, listCompanyFolders());
@@ -32,9 +35,7 @@ export async function POST(req: Request) {
 
     const cvFile = cvFileName(title);
     const mdPath = path.join(dir, cvFile);
-    fs.writeFileSync(mdPath, cvMarkdown);
     saveJobDescription(dir, { company, title, url: raw.url, jobText: raw.raw_text }); // lets CV Studio regenerate later
-    const { pages } = await renderPdf(mdPath);
 
     // A new CV is a Draft until the user confirms it was submitted (CV Studio's "Mark as Applied").
     // Exception: an application still inside its cooldown (Applied/Interviewing…) keeps its status and date.
@@ -44,9 +45,23 @@ export async function POST(req: Request) {
     else tracker[folder] = { status: "Draft", applied_at: null, job_url: /^https?:/.test(raw.url) ? raw.url : null };
     writeTracker(tracker);
 
+    if (!tailored) {
+      // Manual (copy-paste) mode: a placeholder CV puts the folder in CV Studio, which offers the prompt to copy and a
+      // box for the AI's reply. An existing CV with the same name is never overwritten.
+      if (!fs.existsSync(mdPath)) {
+        fs.writeFileSync(mdPath, `${MANUAL_CV_PLACEHOLDER}\n<!-- In CV Studio: "Copy Full Tailoring Prompt", paste it into any AI chat, then paste the reply back. -->\n`);
+      }
+      track("cv_generated", { regenerate: false, manual: true, has_cover_letter: false, has_outreach_note: false });
+      return Response.json({ ok: true, manual: true, folder, cvFile, pages: null, validation: null, generated: [], errors: [] });
+    }
+
+    const { cvMarkdown, validation } = tailored;
+    fs.writeFileSync(mdPath, cvMarkdown);
+    const { pages } = await renderPdf(mdPath);
+
     const extras = await generateExtras(folder, cvFile, { coverLetter, outreachNote });
     track("cv_generated", { regenerate: false, has_cover_letter: extras.generated.includes("cover"), has_outreach_note: extras.generated.includes("note") });
-    return Response.json({ ok: true, folder, cvFile, pages, ...extras });
+    return Response.json({ ok: true, folder, cvFile, pages, validation, ...extras });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 500 });
   }

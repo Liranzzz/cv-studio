@@ -27,6 +27,8 @@ Every mode prints exactly one JSON line:
                                       {"emails": [{id, from, to, subject, date, text (600 chars), sent}], "scanned": n}
 Errors: {"error": "..."} (exit code 1).
 """
+from __future__ import annotations  # `X | None` annotations on Python 3.9 (macOS default)
+
 import base64
 import email
 import hashlib
@@ -45,6 +47,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv_config  # noqa: E402
 from fetch_jobs import CV_DIR, get_gmail_service, normalize_company  # noqa: E402
+from google.auth.exceptions import RefreshError  # noqa: E402
 from googleapiclient.errors import HttpError  # noqa: E402
 
 TRACKER_PATH = CV_DIR / "_tracker_status.json"
@@ -547,6 +550,14 @@ def imap_history(cfg: dict, days: int) -> dict:
 # --- Entry point ---
 
 def main():
+    # Expired/revoked token (invalid_grant) can surface on any Gmail call; give the dashboard an actionable message.
+    try:
+        return _main()
+    except RefreshError as e:
+        raise SyncError("Gmail OAuth token expired — re-run: npx @gongrzhe/server-gmail-autoauth-mcp auth") from e
+
+
+def _main():
     cfg = cv_config.load_user_config()
     cfg["email_label"] = (cfg.get("email_label") or "INBOX").strip() or "INBOX"
     imap = cfg.get("email_provider") == "imap"
@@ -557,6 +568,10 @@ def main():
         return 0
     if "--labels" in args:
         emit({"labels": imap_label_names() if imap else gmail_label_names()})
+        return 0
+    if not cfg.get("email_enabled"):
+        # Optional feature, switched off: report it as a clean skip rather than a failure (--test/--labels above still work).
+        emit({"skipped": True, "reason": "Email sync is off (it's optional: ATS job boards work without email). Turn it on in Settings → Email Inbox Sync.", "emails": [], "provider": "imap" if imap else "gmail_oauth"})
         return 0
     if "--history" in args:
         i = args.index("--history")

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronUp, ExternalLink, FileEdit, Loader2, RefreshCw, RotateCcw, Search, Sparkles, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, ExternalLink, FileEdit, Link2, Loader2, RefreshCw, RotateCcw, Search, Sparkles, X } from "lucide-react";
 import { DOMAIN_TAGS, type DomainTag, type Job, type RejectedJob } from "@/lib/types";
 import { AddJobPanel } from "./AddJobPanel";
 import { ExtrasCheckboxes, type ExtraOptions } from "./DocPanel";
@@ -15,15 +15,19 @@ type Props = {
   onGenerate: (job: Job) => void;
   onReject: (job: Job) => void;
   onOpenEditor: (folder: string, cvFile: string) => void;
-  onAdded: () => Promise<unknown>;
+  onAdded: (id: string, thenGenerate: boolean) => Promise<unknown>;
   rejected: RejectedJob[];
   onRestore: (url: string) => Promise<unknown>;
   extras: ExtraOptions;
   onExtrasChange: (v: ExtraOptions) => void;
+  hasScanned: boolean;
+  scanning: boolean;
+  onRunScan: () => void;
 };
 
-export function TriageTab({ jobs, gen, onGenerate, onReject, onOpenEditor, onAdded, rejected, onRestore, extras, onExtrasChange }: Props) {
+export function TriageTab({ jobs, gen, onGenerate, onReject, onOpenEditor, onAdded, rejected, onRestore, extras, onExtrasChange, hasScanned, scanning, onRunScan }: Props) {
   const [showRejected, setShowRejected] = useState(false);
+  const [addSignal, setAddSignal] = useState(0);
   const [query, setQuery] = useState("");
   const [tags, setTags] = useState<DomainTag[]>([]);
   const [hideOld, setHideOld] = useState(false);
@@ -43,12 +47,13 @@ export function TriageTab({ jobs, gen, onGenerate, onReject, onOpenEditor, onAdd
   return (
     <div className="space-y-4">
       <AddJobPanel
-        onAdded={async () => {
+        openSignal={addSignal}
+        onAdded={async (id, thenGenerate) => {
           // Clear filters so the new job (pinned as #1) is actually visible.
           setQuery("");
           setTags([]);
           setHideOld(false);
-          await onAdded();
+          await onAdded(id, thenGenerate);
         }}
       />
 
@@ -101,7 +106,30 @@ export function TriageTab({ jobs, gen, onGenerate, onReject, onOpenEditor, onAdd
 
       {showRejected && rejected.length > 0 && <RejectedDrawer rejected={rejected} onRestore={onRestore} onClose={() => setShowRejected(false)} />}
 
-      {visible.length === 0 ? (
+      {jobs.length === 0 ? (
+        <div className="rounded-xl bg-white px-6 py-12 text-center ring-1 ring-slate-200">
+          <p className="text-base font-semibold text-slate-900">{hasScanned ? "Inbox zero: no new roles right now" : "Your Daily Triage is empty"}</p>
+          <p className="mx-auto mt-1 max-w-xl text-sm text-slate-500">
+            {hasScanned
+              ? "Every matching role has been triaged. Scan again later, or add a role you found yourself."
+              : "A scan checks your job sources (company ATS boards, VC job boards, optional email alerts), filters by your target roles and lists matches here. No AI tokens are used for scanning."}
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Button variant="primary" onClick={onRunScan} disabled={scanning}>
+              {scanning ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} {hasScanned ? "Run New Scan" : "Run First Job Scan"}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setAddSignal((n) => n + 1);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              <Link2 className="size-4" /> Import Job from URL
+            </Button>
+          </div>
+        </div>
+      ) : visible.length === 0 ? (
         <div className="rounded-xl bg-white p-10 text-center text-sm text-slate-500 ring-1 ring-slate-200">
           No roles match. Clear the filters or run a new scan.
         </div>

@@ -1,0 +1,107 @@
+/**
+ * Zero-token checks that keep a tailored CV inside the master CV's "closed world" (no AI calls here).
+ *  a) the "## " section headings match Master_CV.md exactly, in order
+ *  b) every role header ("### Company | Title | Dates") is kept verbatim, in order, none dropped or added
+ *  c) every number in the tailored CV exists in the master (400K = 400,000; 1.5M = 1.5 million; "three" = 3)
+ *  d) experience bullets still carry their **bold** metric / outcome
+ */
+
+export type CvSkeleton = { headings: string[]; roles: string[] };
+
+const ROLE_RE = /^###\s+(.+\|.+\|.*\b(?:19|20)\d{2}\b.*)$/;
+
+/** The locked skeleton: top-level "## " headings and role header lines, in document order. */
+export function cvSkeleton(md: string): CvSkeleton {
+  const lines = stripComments(md).split("\n").map((l) => l.trimEnd());
+  return {
+    headings: lines.filter((l) => /^##\s+\S/.test(l) && !l.startsWith("###")).map((l) => l.replace(/^##\s+/, "").trim()),
+    roles: lines.flatMap((l) => (ROLE_RE.test(l) ? [l.replace(/^###\s+/, "").trim()] : [])),
+  };
+}
+
+const stripComments = (md: string) => md.replace(/<!--[\s\S]*?-->/g, "");
+
+// ---- numbers ----
+const WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+  thirty: 30, forty: 40, fifty: 50, hundred: 100, thousand: 1000, million: 1e6, dozen: 12, half: 0.5,
+};
+const MULT: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, million: 1e6, b: 1e9, bn: 1e9, billion: 1e9 };
+
+// A standalone number (not part of a word like "B2B" or "Web3"), with an optional magnitude suffix.
+const NUM_RE = /(?<![\p{L}\d.,])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?:\s?(k|m|mm|b|bn)(?![\p{L}])|\s(thousand|million|billion)\b)?(?![\p{L}\d])/giu;
+
+export type NumberToken = { raw: string; value: number; base: number };
+
+export function numbersIn(text: string): NumberToken[] {
+  const out: NumberToken[] = [];
+  for (const m of text.matchAll(NUM_RE)) {
+    const base = Number(m[1].replace(/,/g, ""));
+    const mult = MULT[(m[2] ?? m[3] ?? "").toLowerCase()] ?? 1;
+    out.push({ raw: m[0].trim(), value: base * mult, base });
+  }
+  return out;
+}
+
+/** Every numeric value stated in the master (digits with magnitudes, plus number words). */
+function groundedValues(master: string): Set<number> {
+  const values = new Set<number>([0, 1]);
+  for (const n of numbersIn(master)) {
+    values.add(n.value);
+    values.add(n.base);
+  }
+  for (const w of master.toLowerCase().match(/\b[a-z]+\b/g) ?? []) if (w in WORDS) values.add(WORDS[w]);
+  return values;
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= Math.abs(b) * 1e-9;
+
+export function ungroundedNumbers(master: string, generated: string): string[] {
+  const values = [...groundedValues(master)];
+  const bad = new Set<string>();
+  for (const n of numbersIn(stripComments(generated))) {
+    if (!values.some((v) => near(n.value, v) || near(n.base, v))) bad.add(n.raw);
+  }
+  return [...bad];
+}
+
+/** Bullets inside role sections that lost their **bold** highlight. */
+export function bulletsWithoutBold(generated: string): string[] {
+  const missing: string[] = [];
+  let inRole = false;
+  for (const line of stripComments(generated).split("\n")) {
+    if (/^#{1,3}\s/.test(line)) inRole = ROLE_RE.test(line.trimEnd());
+    else if (inRole && /^\s*[-*+]\s+\S/.test(line) && !/\*\*[^*]+\*\*/.test(line)) missing.push(line.trim().replace(/^[-*+]\s+/, "").slice(0, 90));
+  }
+  return missing;
+}
+
+export type CvValidation = { ok: boolean; violations: string[] };
+
+export function validateTailoredCv(masterMd: string, generatedMd: string): CvValidation {
+  const violations: string[] = [];
+  const want = cvSkeleton(masterMd);
+  const got = cvSkeleton(generatedMd);
+
+  if (want.headings.join("\n") !== got.headings.join("\n")) {
+    violations.push(
+      `Section headings must be exactly, in this order: ${want.headings.map((h) => `"## ${h}"`).join(", ")}. Found: ${got.headings.map((h) => `"## ${h}"`).join(", ") || "none"}.`,
+    );
+  }
+  if (want.roles.length) {
+    const missing = want.roles.filter((r) => !got.roles.includes(r));
+    const extra = got.roles.filter((r) => !want.roles.includes(r));
+    if (missing.length) violations.push(`Role headers missing or altered (copy them verbatim): ${missing.map((r) => `"### ${r}"`).join("; ")}.`);
+    if (extra.length) violations.push(`Role headers not in the master CV (remove or restore the original): ${extra.map((r) => `"### ${r}"`).join("; ")}.`);
+    const kept = got.roles.filter((r) => want.roles.includes(r));
+    if (!missing.length && kept.join("\n") !== want.roles.filter((r) => kept.includes(r)).join("\n")) {
+      violations.push("Roles must stay in the master CV's reverse-chronological order.");
+    }
+  }
+  const numbers = ungroundedNumbers(masterMd, generatedMd);
+  if (numbers.length) violations.push(`Numbers that do not appear in the master CV (remove them or use the master's exact figures): ${numbers.join(", ")}.`);
+  const unbolded = bulletsWithoutBold(generatedMd);
+  if (unbolded.length) violations.push(`Experience bullets missing their **bold** key metric/outcome: ${unbolded.map((b) => `"${b}"`).join("; ")}.`);
+  return { ok: violations.length === 0, violations };
+}

@@ -2,15 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Briefcase, Check, FileText, Loader2, Radar, RefreshCw, Settings, Terminal, Undo2, X } from "lucide-react";
+import { cvCheckNote, type CvCheck } from "@/lib/types";
 import type { CandidatesResponse, CompanyFolder, Job, RejectedJob, TrackerStatus } from "@/lib/types";
 import { RadarTab } from "@/components/RadarTab";
-import { SettingsTab, type Onboarding } from "@/components/SettingsTab";
+import { SettingsTab, goToSection } from "@/components/SettingsTab";
+import { SetupChecklist, type Onboarding } from "@/components/SetupChecklist";
+import { SAMPLE_JOB } from "@/lib/sampleJob";
 import { StudioTab, type Selection } from "@/components/StudioTab";
 import { TriageTab, type GenState } from "@/components/TriageTab";
 import { NO_EXTRAS, type ExtraOptions } from "@/components/DocPanel";
 import { Button, LogoMark, api, relativeTime } from "@/components/ui";
 
 type Tab = "triage" | "studio" | "radar" | "settings";
+
+const PROJECT_REPO = "https://github.com/Liranzzz/cv-studio";
+const FEEDBACK_MAIL = "mailto:liranzzz@gmail.com?subject=CV%20Studio%20Feedback";
+const SETUP_DISMISSED_KEY = "cvstudio.setupChecklistDismissed";
 type AppConfig = { linkedinUrl: string; feedbackRepoUrl: string; fullName: string; onboarding: Onboarding };
 
 export default function Home() {
@@ -35,10 +42,23 @@ export default function Home() {
   }, []);
   const logRef = useRef<HTMLPreElement>(null);
 
-  const loadCandidates = useCallback(() => api<CandidatesResponse>("/api/candidates").then(setData), []);
+  const loadCandidates = useCallback(
+    () =>
+      api<CandidatesResponse>("/api/candidates").then((d) => {
+        setData(d);
+        return d;
+      }),
+    [],
+  );
   const loadFolders = useCallback(() => api<CompanyFolder[]>("/api/folders").then(setFolders), []);
   const loadRejected = useCallback(() => api<RejectedJob[]>("/api/reject").then(setRejected), []);
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
+  const [setupDismissed, setSetupDismissed] = useState(true); // read from localStorage after mount (no hydration mismatch)
+  useEffect(() => setSetupDismissed(localStorage.getItem(SETUP_DISMISSED_KEY) === "1"), []);
+  const openSettingsAt = (sectionId: string) => {
+    goToSection(sectionId);
+    setTab("settings");
+  };
   const loadConfig = useCallback(() => api<AppConfig>("/api/config").then(setAppConfig).catch(() => {}), []);
 
   useEffect(() => {
@@ -73,10 +93,10 @@ export default function Home() {
     }
   }
 
-  async function generate(job: Job) {
+  async function generate(job: Job): Promise<{ folder: string; cvFile: string } | null> {
     setGen((g) => ({ ...g, [job.id]: { status: "generating" } }));
     try {
-      const res = await api<{ folder: string; cvFile: string; generated: string[]; errors: string[] }>("/api/generate", {
+      const res = await api<{ folder: string; cvFile: string; generated: string[]; errors: string[]; validation: CvCheck; manual?: boolean }>("/api/generate", {
         method: "POST",
         json: { id: job.id, ...extras },
       });
@@ -84,17 +104,47 @@ export default function Home() {
       setData((d) => (d ? { ...d, jobs: d.jobs.filter((j) => j.id !== job.id) } : d));
       setGen(({ [job.id]: _done, ...rest }) => rest);
       await loadFolders(); // updates the Drafts tab count right away
+      if (res.manual) {
+        // No AI provider connected: the folder + JD are ready; CV Studio walks through copy-paste tailoring.
+        openEditor(res.folder, res.cvFile, true);
+        showBanner({ text: `📋 Manual AI mode: ${job.company} is ready in CV Studio. Copy the prompt into any AI chat, then paste the reply back.` });
+        loadCandidates();
+        return res;
+      }
       showBanner({
         text:
           `✅ CV generated for ${job.company}` +
           (res.generated.length ? ` (+ ${res.generated.map((k) => (k === "cover" ? "cover letter" : "outreach note")).join(" + ")})` : "") +
           ` — moved to Drafts & CV Studio` +
-          (res.errors.length ? `. ⚠️ ${res.errors.join("; ")}` : ""),
+          (res.errors.length ? `. ⚠️ ${res.errors.join("; ")}` : "") +
+          cvCheckNote(res.validation),
+        error: Boolean(res.validation && !res.validation.ok),
         action: { label: "Open in CV Studio", run: () => openEditor(res.folder, res.cvFile) },
       });
       loadCandidates();
+      return res;
     } catch (e) {
       setGen((g) => ({ ...g, [job.id]: { status: "error", message: (e as Error).message } }));
+      return null;
+    }
+  }
+
+  // CV Studio sandbox: add the fictional sample job, tailor a CV for it and open the result.
+  const [sampleBusy, setSampleBusy] = useState(false);
+  async function loadSampleJob() {
+    setSampleBusy(true);
+    try {
+      const added = await api<{ id: string }>("/api/candidates/manual", { method: "POST", json: { ...SAMPLE_JOB, override: true } });
+      const fresh = await loadCandidates();
+      const job = fresh.jobs.find((j) => j.id === added.id);
+      if (!job) throw new Error("The sample job was added but isn't in the list. Refresh and look in Daily Triage.");
+      const res = await generate(job);
+      if (res && !("manual" in res && res.manual)) openEditor(res.folder, res.cvFile);
+      else showBanner({ text: "Sample job added to Daily Triage, but tailoring failed. Check Settings → AI Provider, then click Approve & Generate on it.", error: true });
+    } catch (e) {
+      showBanner({ text: `Couldn't load the sample job: ${(e as Error).message}`, error: true });
+    } finally {
+      setSampleBusy(false);
     }
   }
 
@@ -140,8 +190,8 @@ export default function Home() {
     }
   }
 
-  const openEditor = useCallback((folder: string, cvFile: string) => {
-    setSelection({ folder, cvFile });
+  const openEditor = useCallback((folder: string, cvFile: string, manual = false) => {
+    setSelection({ folder, cvFile, ...(manual ? { manual } : {}) });
     setTab("studio");
     loadFolders();
   }, [loadFolders]);
@@ -248,22 +298,21 @@ export default function Home() {
             </div>
           </div>
         )}
-        {needsSetup && tab !== "settings" && (
-          <div className="mx-auto max-w-[1600px] px-6 pb-3">
-            <div className="flex items-center gap-3 rounded-xl bg-sky-50 px-4 py-2.5 text-sm text-sky-900 ring-1 ring-sky-200">
-              <span className="flex-1">
-                👋 <b>Welcome!</b> Finish setup in Settings: 1. Connect AI Key → 2. Import/Build Master CV → 3. Import Past Applications → 4. Configure Target Roles &amp;
-                Sources.
-              </span>
-              <Button variant="primary" onClick={() => setTab("settings")}>
-                Open setup <ArrowRight className="size-4" />
-              </Button>
-            </div>
-          </div>
-        )}
       </header>
 
       <main className="mx-auto max-w-[1600px] px-6 py-5">
+        {appConfig && !appConfig.onboarding.complete && !setupDismissed && tab !== "settings" && (
+          <div className="mb-5">
+            <SetupChecklist
+              onboarding={appConfig.onboarding}
+              onGo={openSettingsAt}
+              onDismiss={() => {
+                localStorage.setItem(SETUP_DISMISSED_KEY, "1");
+                setSetupDismissed(true);
+              }}
+            />
+          </div>
+        )}
         {!data ? (
           <div className="flex items-center justify-center py-20 text-sm text-slate-500">
             <Loader2 className="mr-2 size-4 animate-spin" /> Loading…
@@ -297,15 +346,22 @@ export default function Home() {
             onGenerate={generate}
             onReject={reject}
             onOpenEditor={openEditor}
-            onAdded={loadCandidates}
+            onAdded={async (id, thenGenerate) => {
+              const fresh = await loadCandidates();
+              const job = fresh.jobs.find((j) => j.id === id);
+              if (thenGenerate && job) generate(job); // "Add & Generate CV ✨": same flow as Approve & Generate
+            }}
             rejected={rejected}
             onRestore={restoreRejected}
             extras={extras}
             onExtrasChange={setExtras}
+            hasScanned={Boolean(data.generatedAt)}
+            scanning={scanning}
+            onRunScan={runScan}
           />
           </>
         ) : tab === "studio" ? (
-          <StudioTab folders={folders} selection={selection} onSelect={setSelection} onStatusChange={setStatus} onFoldersChanged={loadFolders} />
+          <StudioTab folders={folders} selection={selection} onSelect={setSelection} onStatusChange={setStatus} onFoldersChanged={loadFolders} onLoadSample={loadSampleJob} sampleBusy={sampleBusy} />
         ) : tab === "settings" ? (
           <SettingsTab
             onChanged={() => {
@@ -326,6 +382,17 @@ export default function Home() {
           />
         )}
       </main>
+
+      <footer className="mx-auto flex max-w-[1600px] items-center justify-end gap-3 px-6 pb-6 text-xs text-slate-400">
+        <span>Feedback &amp; Ideas:</span>
+        <a href={`${appConfig?.feedbackRepoUrl || PROJECT_REPO}/issues`} target="_blank" rel="noreferrer" className="hover:text-slate-700 hover:underline">
+          GitHub Issues
+        </a>
+        <span aria-hidden>·</span>
+        <a href={FEEDBACK_MAIL} className="hover:text-slate-700 hover:underline">
+          Email
+        </a>
+      </footer>
 
       {toast && (
         <div className="fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-3 text-sm text-white shadow-lg">

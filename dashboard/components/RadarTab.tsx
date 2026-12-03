@@ -200,8 +200,14 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced }: {
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
-                  No submitted applications yet. Mark a draft as Applied in Drafts &amp; CV Studio.
+                <td colSpan={5} className="px-6 py-12 text-center">
+                  <p className="text-base font-semibold text-slate-900">No submitted applications yet</p>
+                  <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-500">
+                    Every role you tailor gets its own folder in your CV folder (for example <code className="rounded bg-slate-100 px-1">Acme_Robotics/</code>) holding the job description, the
+                    tailored CV and the exported PDF, so you can re-read exactly what you sent before a recruiter call. When you mark a draft as{" "}
+                    <b>Applied</b> in CV Studio (you&apos;re asked after downloading the PDF), it moves here with its date, starts the 180-day cooldown that stops duplicate
+                    applications, and, if email sync is on, gets updated when replies, interview invites or rejections arrive.
+                  </p>
                 </td>
               </tr>
             )}

@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { CV_DIR } from "@/lib/server/folders";
-import { llmText } from "@/lib/server/llm";
+import { numbersIn } from "@/lib/server/cvValidate";
+import { aiMode, llmText } from "@/lib/server/llm";
 import { MASTER_CV_EXAMPLE_PATH, MASTER_CV_PATH, masterCvState } from "@/lib/server/settings";
 
 const run = promisify(execFile);
@@ -45,6 +46,20 @@ async function extractText(file: File): Promise<string> {
   }
 }
 
+/** The lossless "CV text -> master CV Markdown" conversion prompt (sent to the provider, or copied in manual mode). */
+const conversionPrompt = (raw: string) => `Convert this CV text into clean Markdown, LOSSLESSLY. It becomes the person's master CV: a knowledge bank the job-specific CVs are later selected from, so nothing may be lost or invented.
+
+Rules:
+- Keep the CV's ORIGINAL section titles, in the original order, as "## " headings, word for word (do not rename, merge or split sections, and do not add sections the CV doesn't have).
+- Keep EVERY bullet, sentence, achievement, metric, number, date, employer, title, tool and qualifier exactly as written. Do not summarize, shorten, merge, reword or "improve" anything. Fix only obvious PDF extraction artifacts (broken line wraps, stray page numbers, hyphenation splits).
+- Format each job as a role header line "### Company | Title | Dates" (using the CV's own words and dates), followed by its bullets as "- " lines. If the original is a paragraph, keep it as written.
+- The person's name as "# Name", then the contact details from the CV as "- " lines.
+- Never invent anything. Output only the Markdown: no preamble, no code fences, no comments.
+
+<cv_text>
+${raw.slice(0, 60000)}
+</cv_text>`;
+
 /** Upload an existing CV -> a draft Master_CV.md (NOT saved: it opens in the editor for review, then "Save Master CV"). */
 export async function POST(req: Request) {
   try {
@@ -54,28 +69,16 @@ export async function POST(req: Request) {
     if (file.size > 10e6) throw new Error("File too large (max 10 MB).");
     const raw = (await extractText(file)).trim();
     if (raw.length < 200) throw new Error("Couldn't read enough text from that file (is it a scanned image?).");
-    const template = fs.existsSync(MASTER_CV_EXAMPLE_PATH) ? fs.readFileSync(MASTER_CV_EXAMPLE_PATH, "utf8") : "";
-    const draft = await llmText({
-      prompt: `Convert this CV into a Markdown "master CV" knowledge bank that follows the structure of the template below.
-
-Rules:
-- Use ONLY facts present in the CV text: never invent roles, dates, metrics, employers, tools or achievements.
-- Keep every role, every achievement and every number. Split dense paragraphs into one-achievement-per-bullet lines; keep the original numbers and qualifiers exactly.
-- Roles in reverse-chronological order, each as "### Company | Title | YYYY-YYYY".
-- Write two Professional Summary options (A and B) using only facts from the CV; group skills into the template's competency blocks where the CV supports them (omit blocks it doesn't support).
-- Keep the template's HTML TAILORING comment. Plain ASCII where possible. Output only the Markdown, no preamble and no code fences.
-
-<template>
-${template}
-</template>
-
-<cv_text>
-${raw.slice(0, 60000)}
-</cv_text>`,
-      maxTokens: 32000,
-      effort: "high",
-    });
-    return Response.json({ draft: draft.replace(/^```\w*\n?|```\s*$/g, "").trim() + "\n", chars: raw.length });
+    const prompt = conversionPrompt(raw);
+    // Manual (copy-paste) mode: hand the prompt to the user; they paste the AI chat's reply into the editor and save.
+    if (aiMode() === "manual") return Response.json({ manual: true, prompt, chars: raw.length });
+    const draft = (await llmText({ prompt, maxTokens: 32000, effort: "high" }))
+      .replace(/^```\w*\n?|```\s*$/g, "")
+      .trim();
+    // Zero-token check: every number in the source must survive the conversion.
+    const kept = new Set(numbersIn(draft).flatMap((n) => [n.value, n.base]));
+    const missingNumbers = [...new Set(numbersIn(raw).filter((n) => !kept.has(n.value) && !kept.has(n.base)).map((n) => n.raw))];
+    return Response.json({ draft: draft + "\n", chars: raw.length, missingNumbers });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 422 });
   }

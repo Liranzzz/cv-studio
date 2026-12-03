@@ -18,6 +18,7 @@ CLI:
   python3 fetch_jobs.py                          full scan -> candidates.json
   python3 fetch_jobs.py --detect-source <url>    one JSON line: {"ok", "source": {...}} for user_config.json
   python3 fetch_jobs.py --test-source '<json>'   one JSON line: {"ok", "type", "total", "matching": [...]}
+  python3 fetch_jobs.py --import-watchlist <file> merge a community_watchlists/ preset into _ats_watchlist.json
 
 Rules:
   - 180-day cooldown is checked BEFORE any company-specific request (ATS API, job page) whenever the
@@ -25,6 +26,8 @@ Rules:
   - Duplicates are merged across sources, closed/dead pages dropped, posting age normalized to an
     integer `age_days` (jobs older than 45 days dropped), text capped at 12,000 chars.
 """
+from __future__ import annotations  # `X | None` annotations on Python 3.9 (macOS default)
+
 
 import re
 import sys
@@ -41,6 +44,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from google.oauth2.credentials import Credentials
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 
@@ -428,14 +432,43 @@ def ats_board_from_url(url: str) -> dict | None:
     return None
 
 
+def _board_entries(data) -> list:
+    """Board entries from a watchlist document: {"companies": [...]} or a bare list (older files).
+    Keeps entries with a supported `ats` and a `slug` (Comeet also needs `uid`); unknown keys pass through."""
+    entries = data.get("companies", []) if isinstance(data, dict) else data
+    out = []
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict):
+            continue
+        ats = str(e.get("ats", "")).strip().lower()
+        slug = str(e.get("slug", "")).strip()
+        if ats not in cv_config.ATS_TYPES or not slug or (ats == "comeet" and not e.get("uid")):
+            continue
+        out.append({**e, "ats": ats, "slug": slug, "company": e.get("company") or slug.replace("-", " ").title()})
+    return out
+
+
 def load_watchlist() -> list:
     if WATCHLIST_PATH.exists():
         try:
-            data = json.loads(WATCHLIST_PATH.read_text(encoding="utf-8"))
-            return data.get("companies", []) if isinstance(data, dict) else data
+            return _board_entries(json.loads(WATCHLIST_PATH.read_text(encoding="utf-8")))
         except Exception as e:
             print(f"Couldn't read {WATCHLIST_PATH.name} ({e}); using the built-in seed list.")
     return [dict(e) for e in SEED_WATCHLIST]
+
+
+def import_watchlist(path: str) -> dict:
+    """Merge a preset (e.g. community_watchlists/ai_and_saas_israel.json) into _ats_watchlist.json. Existing boards are kept."""
+    preset = Path(path).expanduser()
+    if not preset.is_absolute() and not preset.exists():
+        preset = CV_DIR / preset
+    entries = _board_entries(json.loads(preset.read_text(encoding="utf-8")))
+    watchlist = load_watchlist()
+    known = {board_key(e) for e in watchlist}
+    today = datetime.now(timezone.utc).date().isoformat()
+    added = [{**e, "added": today, "from_preset": preset.name} for e in entries if board_key(e) not in known]
+    save_watchlist(watchlist + added)
+    return {"ok": True, "preset": preset.name, "in_preset": len(entries), "added": len(added), "total": len(watchlist) + len(added)}
 
 
 def save_watchlist(entries: list):
@@ -669,6 +702,15 @@ def extract_urls_from_html(html: str) -> list:
 
 
 def fetch_gmail_job_urls() -> list:
+    # An expired/revoked token (invalid_grant) can surface at the explicit refresh or lazily on any .execute().
+    try:
+        return _fetch_gmail_job_urls()
+    except RefreshError:
+        print("Gmail OAuth token expired — skipping Gmail (re-run: npx @gongrzhe/server-gmail-autoauth-mcp auth)")
+        return []
+
+
+def _fetch_gmail_job_urls() -> list:
     service = get_gmail_service()
     if not service:
         return []
@@ -1106,7 +1148,10 @@ def main():
     print(f"Job sources enabled in user_config.json: {len(sources)} ({len(disabled)} disabled).")
 
     # Gmail alerts: job URLs, plus any company ATS boards they link to.
-    gmail_urls = fetch_gmail_job_urls() if "gmail" in enabled_types else []
+    email_on = bool(cfg.get("email_enabled"))
+    if "gmail" in enabled_types and not email_on:
+        print("Email is off in Settings (optional) — skipping job-alert emails; ATS boards are scanned as usual.")
+    gmail_urls = fetch_gmail_job_urls() if "gmail" in enabled_types and email_on else []
     for u in gmail_urls:
         harvest_board(watchlist, u)
 
@@ -1316,7 +1361,9 @@ def _cli_json(fn, *args):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) >= 3 and sys.argv[1] == "--detect-source":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--import-watchlist":
+        _cli_json(import_watchlist, sys.argv[2])
+    elif len(sys.argv) >= 3 and sys.argv[1] == "--detect-source":
         _cli_json(detect_source, sys.argv[2])
     elif len(sys.argv) >= 3 and sys.argv[1] == "--test-source":
         try:
@@ -1325,5 +1372,8 @@ if __name__ == "__main__":
             print(json.dumps({"ok": False, "error": f"Invalid source JSON: {e}"}))
             sys.exit(1)
         _cli_json(test_source, _src)
+    elif len(sys.argv) > 1:  # unknown flag (e.g. --help): show usage rather than starting a full scan
+        print(__doc__)
+        sys.exit(0 if sys.argv[1] in ("-h", "--help") else 2)
     else:
         main()

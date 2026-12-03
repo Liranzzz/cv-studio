@@ -78,6 +78,15 @@ export type CompanyFolder = {
 
 export const COOLDOWN_DAYS = 180;
 
+/** Result of the zero-token CV check after tailoring (lib/server/cvValidate.ts). */
+export type CvCheck = { ok: boolean; repaired: boolean; violations: string[] };
+/** One line for the UI: "" when clean, otherwise what was auto-fixed / what still needs a look. */
+export function cvCheckNote(v?: CvCheck | null): string {
+  if (!v) return "";
+  if (v.ok) return v.repaired ? " 🛡️ CV check: issues auto-fixed (headings, numbers or bold metrics)." : "";
+  return ` ⚠️ CV check: ${v.violations.length} issue(s) left, please review in the editor: ${v.violations.join(" ")}`;
+}
+
 /** Current CV file naming (CLAUDE.md §5.2): "{Full Name} CV Senior AI Product Manager.md", spaces only. */
 export const SPACE_NAMED_CV_RE = /^([^_\-]+ )?CV [A-Za-z ]+\.md$/;
 
@@ -91,3 +100,7 @@ export function cvRoleLabel(file: string): string {
       .trim() || file
   );
 }
+
+/** First line of a CV file created in Manual (copy-paste) AI mode before the user pastes the AI's reply. */
+export const MANUAL_CV_PLACEHOLDER = "<!-- CV-STUDIO: AWAITING MANUAL AI RESPONSE -->";
+export const isManualPlaceholder = (md: string) => md.trimStart().startsWith(MANUAL_CV_PLACEHOLDER);

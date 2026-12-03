@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, ChevronDown, Circle, Copy, Download, FlaskConical, Loader2, Plus, Save, Trash2, Upload } from "lucide-react";
+import { ChevronDown, Copy, Download, FlaskConical, Loader2, Plus, Save, Trash2, Upload } from "lucide-react";
 import { Badge, Button, api } from "./ui";
+import { SetupChecklist, type Onboarding } from "./SetupChecklist";
 
 // ---------- types mirrored from /api/settings ----------
 type JobSource = { id: string; type: string; name?: string; url?: string; slug?: string; uid?: string; collection_id?: string; enabled: boolean; builtin?: boolean; kind?: "builtin" | "custom" | "harvested" };
@@ -24,12 +25,12 @@ type Config = {
 };
 type Settings = {
   config: Config;
-  ai: { provider: "anthropic" | "openai"; model: string; hasKey: boolean; maskedKey: string; suggestions: Record<string, string[]> };
-  email: { provider: "gmail_oauth" | "imap"; label: string; imap: { host: string; port: string; address: string; hasPassword: boolean } };
+  ai: { provider: string; label: string; model: string; baseURL: string; hasKey: boolean; maskedKey: string; providers: AiProviderOption[]; claudeCliInstalled: boolean };
+  email: { enabled: boolean; provider: "gmail_oauth" | "imap"; label: string; imap: { host: string; port: string; address: string; hasPassword: boolean } };
   fonts: string[];
   onboarding: Onboarding;
 };
-export type Onboarding = { steps: { aiKey: boolean; masterCv: boolean; pastApplications: boolean; rolesAndSources: boolean }; complete: boolean; masterCv: "missing" | "template" | "ok" };
+type AiProviderOption = { id: string; label: string; kind: "api" | "cli" | "manual"; hasKeyField: boolean; keyOptional: boolean; hasBaseUrl: boolean; defaultBaseUrl: string; keyUrl: string; models: string[] };
 type ImportRow = { company: string; date: string; status: string; evidence?: string; existing?: string | null; folderOnly?: string | null; error?: string };
 
 const input = "w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm outline-none focus:border-sky-400 focus:bg-white";
@@ -39,6 +40,17 @@ const textToList = (t: string) => t.split(/[,\n]/).map((x) => x.trim()).filter(B
 // ---------- small building blocks ----------
 function Section({ id, title, subtitle, children, defaultOpen = true, right }: { id: string; title: string; subtitle?: string; children: ReactNode; defaultOpen?: boolean; right?: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    // Checklist links (#settings-…) open and reveal their section, even when it starts collapsed.
+    const reveal = () => {
+      if (window.location.hash !== `#${id}`) return;
+      setOpen(true);
+      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    };
+    reveal();
+    window.addEventListener("hashchange", reveal);
+    return () => window.removeEventListener("hashchange", reveal);
+  }, [id]);
   return (
     <section id={id} className="scroll-mt-28 rounded-xl bg-white ring-1 ring-slate-200">
       <div className="flex items-center gap-3 px-4 py-3">
@@ -124,27 +136,8 @@ export function SettingsTab({ onChanged }: { onChanged: () => void }) {
 
 function Checklist({ onboarding, telemetry, onSaved }: { onboarding: Onboarding; telemetry: boolean; onSaved: () => void }) {
   const [pulse, setPulse] = useState(telemetry);
-  const steps: [keyof Onboarding["steps"], string, string][] = [
-    ["aiKey", "Connect AI key", "#settings-ai"],
-    ["masterCv", "Import / build your Master CV", "#settings-master-cv"],
-    ["pastApplications", "Import past applications", "#settings-import"],
-    ["rolesAndSources", "Configure target roles & sources", "#settings-identity"],
-  ];
   return (
-    <div className={`rounded-xl p-4 ring-1 ${onboarding.complete ? "bg-white ring-slate-200" : "bg-sky-50 ring-sky-200"}`}>
-      <p className="mb-2 text-sm font-semibold text-slate-900">{onboarding.complete ? "✅ Setup complete" : "Get set up in 4 steps"}</p>
-      <ol className="grid gap-2 sm:grid-cols-4">
-        {steps.map(([key, label, href], i) => (
-          <li key={key}>
-            <a href={href} className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 hover:ring-sky-300">
-              {onboarding.steps[key] ? <CheckCircle2 className="size-4 shrink-0 text-emerald-600" /> : <Circle className="size-4 shrink-0 text-slate-300" />}
-              <span className={onboarding.steps[key] ? "text-slate-500" : "font-medium text-slate-800"}>
-                {i + 1}. {label}
-              </span>
-            </a>
-          </li>
-        ))}
-      </ol>
+    <SetupChecklist onboarding={onboarding} onGo={goToSection}>
       <label className="mt-3 flex items-center gap-2 text-xs text-slate-600" title="Only a random install ID, event names, app version and OS. Never names, emails, CVs, companies or URLs.">
         <input
           type="checkbox"
@@ -158,8 +151,14 @@ function Checklist({ onboarding, telemetry, onSaved }: { onboarding: Onboarding;
         />
         Share anonymous usage pulse (event counts only — zero personal data)
       </label>
-    </div>
+    </SetupChecklist>
   );
+}
+
+/** Open a Settings section by id (re-fires even if the hash is already set). */
+export function goToSection(id: string) {
+  if (window.location.hash === `#${id}`) history.replaceState(null, "", window.location.pathname);
+  window.location.hash = id;
 }
 
 // ---------- 1. AI provider ----------
@@ -167,62 +166,191 @@ function AiSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   const [provider, setProvider] = useState(s.ai.provider);
   const [model, setModel] = useState(s.ai.model);
   const [key, setKey] = useState("");
+  const [baseURL, setBaseURL] = useState(s.ai.baseURL);
   const { busy, msg, run } = useAction();
+  const opt = s.ai.providers.find((p) => p.id === provider) ?? s.ai.providers[0];
   const sameProvider = provider === s.ai.provider;
+  const savedKey = sameProvider && Boolean(s.ai.maskedKey);
+  const isOllama = provider === "ollama";
+  const payload = () => ({ provider, model, key, baseURL: opt.hasBaseUrl ? baseURL : undefined });
+
+  // Ollama: models already pulled on this machine ("Refresh Local Models").
+  const [local, setLocal] = useState<{ models: string[]; error: string | null; loading: boolean } | null>(null);
+  const refreshLocal = useCallback(async (url: string) => {
+    setLocal((l) => ({ models: l?.models ?? [], error: null, loading: true }));
+    const res = await fetch(`/api/settings/ai?ollama=${encodeURIComponent(url)}`);
+    const d = (await res.json().catch(() => ({}))) as { models?: string[]; error?: string };
+    setLocal({ models: d.models ?? [], error: res.ok ? null : (d.error ?? "Couldn't reach Ollama."), loading: false });
+    if (res.ok && d.models?.length) setModel((m) => (d.models!.includes(m) || d.models!.includes(`${m}:latest`) ? m : d.models![0]));
+  }, []);
+  useEffect(() => {
+    if (isOllama) refreshLocal(baseURL || opt.defaultBaseUrl);
+    // Only when switching to Ollama; the URL field has its own Refresh button.
+  }, [isOllama]);
+
+  const subtitle =
+    s.ai.provider === "manual"
+      ? "Manual copy-paste mode (free, no API key)"
+      : s.ai.hasKey
+        ? `${s.ai.label}${s.ai.model ? ` · ${s.ai.model}` : ""}${s.ai.maskedKey ? ` · key ${s.ai.maskedKey}` : ""}`
+        : "Not connected yet. CV generation works in Manual copy-paste mode until you connect one.";
+
   return (
-    <Section id="settings-ai" title="AI Provider (bring your own key)" subtitle={s.ai.hasKey ? `${s.ai.provider} · ${s.ai.model} · key ${s.ai.maskedKey}` : "not connected"}>
-      <div className="grid gap-3 md:grid-cols-3">
+    <Section id="settings-ai" title="AI Provider (bring your own key, or none)" subtitle={subtitle}>
+      <div className="grid gap-3 md:grid-cols-2">
         <Field label="Provider">
           <select
             value={provider}
             onChange={(e) => {
-              const p = e.target.value as "anthropic" | "openai";
-              setProvider(p);
-              setModel(s.ai.suggestions[p][0]);
+              const next = s.ai.providers.find((p) => p.id === e.target.value)!;
+              setProvider(next.id);
+              setModel(next.id === s.ai.provider ? s.ai.model : (next.models[0] ?? ""));
+              setBaseURL(next.id === s.ai.provider ? s.ai.baseURL : next.defaultBaseUrl);
+              setKey("");
+              setLocal(null);
             }}
             className={input}
           >
-            <option value="anthropic">Anthropic Claude</option>
-            <option value="openai">OpenAI</option>
+            {s.ai.providers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
           </select>
         </Field>
-        <Field label="Model">
-          <input value={model} onChange={(e) => setModel(e.target.value)} list={`models-${provider}`} className={input} />
-          <datalist id={`models-${provider}`}>
-            {s.ai.suggestions[provider].map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </Field>
-        <Field label="API key" hint={sameProvider && s.ai.hasKey ? `Saved: ${s.ai.maskedKey}. Leave empty to keep it.` : "Stored only in dashboard/.env.local on this computer."}>
-          <input value={key} onChange={(e) => setKey(e.target.value)} type="password" autoComplete="off" placeholder={sameProvider && s.ai.hasKey ? "••••••••" : "Paste your API key"} className={input} />
-        </Field>
+
+        {opt.kind === "manual" && (
+          <p className="self-end rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
+            No AI calls and no key. When you approve a job, CV Studio prepares the folder and gives you one prompt to paste into any free AI chat (ChatGPT, Claude,
+            Gemini). Paste the reply back and it&apos;s checked against your Master CV and rendered to PDF. Switch to a provider any time for one-click generation.
+          </p>
+        )}
+
+        {opt.kind === "cli" && (
+          <>
+            <Field label="Model" hint="Leave on the default, or pick a Claude Code model alias.">
+              <select value={model} onChange={(e) => setModel(e.target.value)} className={input}>
+                {opt.models.map((m) => (
+                  <option key={m} value={m}>
+                    {m || "CLI default"}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <p className={`rounded-lg px-3 py-2 text-xs ring-1 md:col-span-2 ${s.ai.claudeCliInstalled ? "bg-emerald-50 text-emerald-900 ring-emerald-200" : "bg-amber-50 text-amber-900 ring-amber-200"}`}>
+              {s.ai.claudeCliInstalled ? "✅ Claude Code CLI found. " : "Claude Code CLI not found. Install it with "}
+              {!s.ai.claudeCliInstalled && <code>npm install -g @anthropic-ai/claude-code</code>}
+              {!s.ai.claudeCliInstalled && ", then run "}
+              {!s.ai.claudeCliInstalled && <code>claude</code>}
+              {!s.ai.claudeCliInstalled && " once in Terminal to sign in. "}
+              Prompts run through <code>claude -p</code> on this computer and count against your Claude Pro/Max plan&apos;s usage. No API key is needed.
+            </p>
+          </>
+        )}
+
+        {opt.kind === "api" && isOllama && (
+          <>
+            <Field label="Ollama Server URL">
+              <div className="flex gap-2">
+                <input value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder={opt.defaultBaseUrl} className={input} />
+                <Button onClick={() => refreshLocal(baseURL || opt.defaultBaseUrl)} disabled={local?.loading} title="List the models already downloaded in Ollama">
+                  {local?.loading ? <Loader2 className="size-4 animate-spin" /> : null} Refresh Local Models 🔄
+                </Button>
+              </div>
+            </Field>
+            <Field
+              label="Local model"
+              hint={
+                local?.error
+                  ? local.error
+                  : local && !local.models.length && !local.loading
+                    ? `Ollama is running but has no models yet. Run \`ollama pull ${model || "llama3.2"}\` in Terminal.`
+                    : undefined
+              }
+            >
+              {local?.models.length ? (
+                <select value={model} onChange={(e) => setModel(e.target.value)} className={input}>
+                  {local.models.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <>
+                  <input value={model} onChange={(e) => setModel(e.target.value)} list="models-ollama" placeholder="llama3.2" className={input} />
+                  <datalist id="models-ollama">
+                    {opt.models.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+            </Field>
+            <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900 ring-1 ring-sky-200 md:col-span-2">
+              Runs 100% offline on your machine — no API key needed. Ensure Ollama is running locally.
+            </p>
+          </>
+        )}
+
+        {opt.kind === "api" && !isOllama && (
+          <>
+            <Field label="Model" hint={opt.models.length ? "Pick a suggestion or type any model name the provider offers." : "The exact model name your endpoint expects."}>
+              <input value={model} onChange={(e) => setModel(e.target.value)} list={`models-${provider}`} placeholder={opt.models.length ? "" : "e.g. deepseek-chat"} className={input} />
+              <datalist id={`models-${provider}`}>
+                {opt.models.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </Field>
+            {opt.hasBaseUrl && (
+              <Field label="Base URL" hint="Any OpenAI-compatible API: DeepSeek, Mistral, xAI, Together, LM Studio…">
+                <input value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder={opt.defaultBaseUrl || "https://api.example.com/v1"} className={input} />
+              </Field>
+            )}
+            {opt.hasKeyField && (
+              <Field
+                label={opt.keyOptional ? "API key (if the endpoint needs one)" : "API key"}
+                hint={savedKey ? `Saved: ${s.ai.maskedKey}. Leave empty to keep it.` : "Stored only in dashboard/.env.local on this computer (git-ignored)."}
+              >
+                <input value={key} onChange={(e) => setKey(e.target.value)} type="password" autoComplete="off" placeholder={savedKey ? "••••••••" : "Paste your API key"} className={input} />
+                {opt.keyUrl && (
+                  <a href={opt.keyUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-sky-700 hover:underline">
+                    Get a {opt.label.split(" (")[0]} key ↗
+                  </a>
+                )}
+              </Field>
+            )}
+          </>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
+        {opt.kind !== "manual" && (
+          <Button
+            disabled={busy !== null}
+            onClick={() =>
+              run("test", async () => {
+                const r = await api<{ provider: string; model: string; reply: string }>("/api/settings/ai", { method: "POST", json: payload() });
+                return `✅ ${opt.label.split(" (")[0]}${r.model ? ` / ${r.model}` : ""} answered "${r.reply}". Click Save to use it.`;
+              })
+            }
+          >
+            {busy === "test" ? <Loader2 className="size-4 animate-spin" /> : <FlaskConical className="size-4" />} Test Connection
+          </Button>
+        )}
         <Button
           variant="primary"
           disabled={busy !== null}
           onClick={() =>
             run("save", async () => {
-              await api("/api/settings/ai", { method: "PUT", json: { provider, model, key } });
+              await api("/api/settings/ai", { method: "PUT", json: payload() });
               setKey("");
               onSaved();
-              return "Saved to dashboard/.env.local.";
+              return opt.kind === "manual" ? "Saved: Manual copy-paste mode. No AI calls will be made." : "Saved to dashboard/.env.local.";
             })
           }
         >
           {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save
-        </Button>
-        <Button
-          disabled={busy !== null}
-          onClick={() =>
-            run("test", async () => {
-              const r = await api<{ provider: string; model: string; reply: string }>("/api/settings/ai", { method: "POST", json: { provider, model, key } });
-              return `✅ ${r.provider} / ${r.model} answered "${r.reply}".`;
-            })
-          }
-        >
-          {busy === "test" ? <Loader2 className="size-4 animate-spin" /> : <FlaskConical className="size-4" />} Test AI Connection
         </Button>
       </div>
       <Msg m={msg} />
@@ -235,6 +363,8 @@ function MasterCvSection({ onSaved }: { onSaved: () => void }) {
   const [text, setText] = useState("");
   const [saved, setSaved] = useState("");
   const [state, setState] = useState<string>("");
+  const [manualPrompt, setManualPrompt] = useState<{ file: string; prompt: string } | null>(null); // no AI provider: copy-paste conversion
+  const [copied, setCopied] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const { busy, msg, run } = useAction();
   useEffect(() => {
@@ -268,8 +398,15 @@ function MasterCvSection({ onSaved }: { onSaved: () => void }) {
               const res = await fetch("/api/master-cv", { method: "POST", body: form });
               const d = await res.json();
               if (!res.ok) throw new Error(d.error ?? res.statusText);
+              if (d.manual) {
+                setManualPrompt({ file: file.name, prompt: d.prompt });
+                return `Read ${file.name}. No AI provider is connected, so convert it with any free AI chat (steps above the editor).`;
+              }
+              setManualPrompt(null);
               setText(d.draft);
-              return `Converted ${file.name} into a draft below. Review it, then Save Master CV.`;
+              const lost: string[] = d.missingNumbers ?? [];
+              if (lost.length) throw new Error(`Converted ${file.name} into a draft below, but these numbers from the file are missing from it: ${lost.join(", ")}. Add them back before saving.`);
+              return `Converted ${file.name} losslessly into a draft below (all numbers kept). Review it, then Save Master CV.`;
             });
           }}
         />
@@ -306,6 +443,31 @@ function MasterCvSection({ onSaved }: { onSaved: () => void }) {
         {dirty && <span className="text-xs text-amber-600">unsaved changes</span>}
       </div>
       <Msg m={msg} />
+      {manualPrompt && (
+        <div className="space-y-2 rounded-xl bg-amber-50 p-4 text-sm text-amber-950 ring-1 ring-amber-200">
+          <p className="font-semibold">Manual AI Mode (Free): convert {manualPrompt.file}</p>
+          <p className="text-xs text-amber-900/80">
+            <b>1.</b> Copy the prompt (it contains your CV&apos;s text). <b>2.</b> Paste it into any AI chat, such as ChatGPT, Claude or Gemini. <b>3.</b> Replace the editor&apos;s contents
+            below with the reply, check that every number survived, then click <b>Save Master CV</b>.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              onClick={() =>
+                navigator.clipboard.writeText(manualPrompt.prompt).then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 4000);
+                })
+              }
+            >
+              <Copy className="size-4" /> {copied ? "Copied! Paste it into your AI chat" : "Copy Prompt 📋"}
+            </Button>
+            <Button variant="ghost" onClick={() => setManualPrompt(null)}>
+              Done
+            </Button>
+          </div>
+        </div>
+      )}
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -612,6 +774,7 @@ function EmailSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   const [labels, setLabels] = useState<string[]>([]);
   const [imap, setImap] = useState({ ...s.email.imap, password: "" });
   const [copied, setCopied] = useState<string | null>(null);
+  const [enabled, setEnabled] = useState(s.email.enabled);
   const { busy, msg, run } = useAction();
   const copy = (key: string, text: string) =>
     navigator.clipboard.writeText(text).then(() => {
@@ -620,7 +783,35 @@ function EmailSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
     });
   const save = () => api("/api/settings/email", { method: "PUT", json: { provider, label, imap: provider === "imap" ? imap : undefined } });
   return (
-    <Section id="settings-email" title="Email Inbox Sync" subtitle={`${provider === "imap" ? "IMAP" : "Gmail (Google sign-in)"} · scans "${s.email.label}"`} defaultOpen={false}>
+    <Section
+      id="settings-email"
+      title="Email Inbox Sync"
+      subtitle={enabled ? `On · ${provider === "imap" ? "IMAP" : "Gmail (Google sign-in)"} · scans "${s.email.label}"` : "Off · Optional — ATS job boards work without email"}
+      defaultOpen={false}
+    >
+      <label className="flex items-start gap-3 rounded-lg bg-slate-50 p-3 text-sm ring-1 ring-slate-200">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => {
+            const next = e.target.checked;
+            setEnabled(next);
+            run("toggle", async () => {
+              await api("/api/settings/email", { method: "PUT", json: { enabled: next } });
+              onSaved();
+              return next ? "Email sync is on. Connect Gmail or IMAP below, then Test." : "Email sync is off. Scans skip job-alert emails and the Radar won't check replies.";
+            });
+          }}
+          className="mt-0.5 size-4 accent-sky-700"
+        />
+        <span>
+          <span className="font-medium text-slate-800">Enable email sync</span>
+          <span className="block text-xs text-slate-500">
+            Optional — ATS job boards work without email. When on, scans also read your job-alert emails (Gmail sign-in), and the Applied Radar picks up recruiter replies,
+            interview invites and rejections.
+          </span>
+        </span>
+      </label>
       <div className="flex flex-wrap gap-4 text-sm">
         <label className="flex items-center gap-2">
           <input type="radio" checked={provider === "gmail_oauth"} onChange={() => setProvider("gmail_oauth")} className="accent-sky-700" /> Gmail (Google sign-in, same connection as job alerts)

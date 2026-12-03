@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { cvSkeleton, validateTailoredCv, type CvValidation } from "./cvValidate";
 import { CV_DIR } from "./folders";
 import { llmText } from "./llm";
 import { sanitizeCvText } from "./pdf";
@@ -24,6 +25,7 @@ const SYSTEM = (claudeMd: string, masterCv: string, cfg: UserConfig) => {
   const name = candidateName(cfg);
   const t = cfg.tailoring;
   const forbidden = t.forbidden_strings.filter(Boolean);
+  const skeleton = cvSkeleton(masterCv);
   return `You tailor ${name}'s CV for a specific job application.
 
 Follow these project rules exactly. They come from ${name}'s CLAUDE.md:
@@ -35,6 +37,15 @@ The master CV, which is the only source of facts you may use:
 <master_cv>
 ${masterCv}
 </master_cv>
+
+LOCKED DOCUMENT SKELETON (taken from the master CV; copy it exactly):
+- Top-level section headings, exactly these, in exactly this order, with exactly this wording (never rename, merge, split, reorder, drop or add a "## " section; e.g. never turn one section into a different taxonomy):
+${skeleton.headings.map((h) => `  ## ${h}`).join("\n")}
+${skeleton.roles.length ? `- Role headers, verbatim (company names, titles and date ranges character for character), every one of them, in exactly this order:\n${skeleton.roles.map((r) => `  ### ${r}`).join("\n")}\n` : ""}
+CLOSED-WORLD GROUNDING (strict):
+- You may select, reorder and rephrase the master CV's bullets to highlight what matters for this job.
+- You MUST NOT invent anything: no metric, percentage, revenue figure, team size, customer, employer, title, date, tool or technology that is not explicitly in the master CV. Every number you write must appear in the master CV (same figure; "400K" for "400,000" is fine).
+- If the job asks for something the master CV doesn't show, leave it out rather than imply it.
 
 How to produce the tailored CV:
 - First, silently rank which 2-3 of the core positioning pillars the job description emphasizes most (including "Advantages" / "Nice to have" skills), as CLAUDE.md describes. Do not output the analysis.
@@ -78,21 +89,79 @@ function cleanCv(md: string): string {
     .trim() + "\n";
 }
 
-export async function tailorCv(job: { company: string; title: string; jobText: string }) {
-  const claudeMd = fs.readFileSync(path.join(CV_DIR, "CLAUDE.md"), "utf8");
-  const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
-  const text = await llmText({
-    system: SYSTEM(claudeMd, masterCv, readUserConfig()),
-    prompt: `Company: ${job.company}\nRole title: ${job.title}\n\nJob description (cleaned page text):\n<job_description>\n${job.jobText}\n</job_description>`,
-    maxTokens: 64000,
-    effort: "high",
-  });
+export type TailorResult = { cvMarkdown: string; validation: CvValidation & { repaired: boolean } };
+
+function extractCv(text: string): string {
   const cv = text.match(/<cv>([\s\S]*?)<\/cv>/)?.[1];
   if (!cv) throw new Error("The AI reply was missing the <cv> block.");
-
   if ((cv.match(/\[OPTION [AB]/gi) ?? []).length > 1 || /\boption a\b[\s\S]*\boption b\b/i.test(cv))
     throw new Error("The tailored CV still contains both summary options.");
   const cleaned = cleanCv(cv);
   if (/\boption [ab]\b/i.test(cleaned)) throw new Error("The tailored CV still contains both summary options.");
-  return { cvMarkdown: cleaned };
+  return cleaned;
+}
+
+/**
+ * Tailor the master CV to one job, then validate it (zero tokens: cvValidate.ts). If the skeleton, the numbers or
+ * the bold metrics are off, run ONE corrective pass listing the exact violations. Whatever still fails is returned
+ * in `validation.violations` so the UI can warn; the CV is saved either way.
+ */
+type TailorJob = { company: string; title: string; jobText: string };
+
+/** The schema-locked tailoring prompt: system rules (CLAUDE.md + Master_CV.md + locked skeleton) and the job. */
+function tailorPrompts(job: TailorJob) {
+  const claudeMd = fs.readFileSync(path.join(CV_DIR, "CLAUDE.md"), "utf8");
+  const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
+  const system = SYSTEM(claudeMd, masterCv, readUserConfig());
+  const prompt = `Company: ${job.company}\nRole title: ${job.title}\n\nJob description (cleaned page text):\n<job_description>\n${job.jobText}\n</job_description>`;
+  return { system, prompt, masterCv };
+}
+
+/** Manual (copy-paste) mode: the same prompt as one message to paste into any AI chat (ChatGPT, Claude, Gemini…). */
+export function manualTailorPrompt(job: TailorJob): string {
+  const { system, prompt } = tailorPrompts(job);
+  return `${system}\n\n=== THE JOB ===\n\n${prompt}\n\nRemember: reply with the complete tailored CV Markdown inside <cv>...</cv> and nothing else.`;
+}
+
+/** Manual mode: turn a pasted AI reply into the CV (with or without the <cv> tags) and run the same zero-token checks. */
+export function finishManualCv(reply: string): TailorResult {
+  const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
+  // Chats wrap the CV in different ways: <cv> tags (as asked), a ```markdown fence, or chatter before the "# Name" line.
+  const tagged = reply.match(/<cv>([\s\S]*?)(?:<\/cv>|$)/)?.[1];
+  const fenced = reply.match(/```[\w-]*\n([\s\S]*?)(?:```|$)/)?.[1];
+  let body = (tagged ?? fenced ?? reply).trim();
+  const heading = body.search(/^# /m);
+  if (heading > 0) body = body.slice(heading);
+  const cvMarkdown = extractCv(`<cv>${body}</cv>`);
+  if (cvMarkdown.trim().length < 200) throw new Error("That reply looks too short to be a full CV. Copy the AI's entire answer and paste it again.");
+  return { cvMarkdown, validation: { ...validateTailoredCv(masterCv, cvMarkdown), repaired: false } };
+}
+
+export async function tailorCv(job: TailorJob): Promise<TailorResult> {
+  const { system, prompt, masterCv } = tailorPrompts(job);
+
+  const first = extractCv(await llmText({ system, prompt, maxTokens: 64000, effort: "high" }));
+  const check = validateTailoredCv(masterCv, first);
+  if (check.ok) return { cvMarkdown: first, validation: { ...check, repaired: false } };
+
+  const repairPrompt = `${prompt}
+
+Your previous draft (below) broke these rules:
+${check.violations.map((v) => `- ${v}`).join("\n")}
+
+<previous_cv>
+${first}
+</previous_cv>
+
+Return the corrected, complete CV. Fix exactly these problems and keep everything else as it was. Reply with the CV inside <cv>...</cv> and nothing else.`;
+  try {
+    const second = extractCv(await llmText({ system, prompt: repairPrompt, maxTokens: 64000, effort: "high" }));
+    const recheck = validateTailoredCv(masterCv, second);
+    // Keep whichever draft has fewer problems.
+    return recheck.violations.length <= check.violations.length
+      ? { cvMarkdown: second, validation: { ...recheck, repaired: true } }
+      : { cvMarkdown: first, validation: { ...check, repaired: false } };
+  } catch {
+    return { cvMarkdown: first, validation: { ...check, repaired: false } };
+  }
 }

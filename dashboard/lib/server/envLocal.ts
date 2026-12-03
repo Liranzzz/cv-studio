@@ -12,6 +12,12 @@ export const ENV_KEYS = [
   "AI_MODEL",
   "ANTHROPIC_API_KEY",
   "OPENAI_API_KEY",
+  "GEMINI_API_KEY",
+  "OPENROUTER_API_KEY",
+  "GROQ_API_KEY",
+  "OLLAMA_BASE_URL",
+  "CUSTOM_BASE_URL",
+  "CUSTOM_API_KEY",
   "EMAIL_IMAP_HOST",
   "EMAIL_IMAP_PORT",
   "EMAIL_ADDRESS",
@@ -25,7 +31,11 @@ export function readEnvLocal(): Partial<Record<EnvKey, string>> {
   try {
     for (const line of fs.readFileSync(ENV_LOCAL_PATH, "utf8").split("\n")) {
       const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-      if (m && (ENV_KEYS as readonly string[]).includes(m[1])) out[m[1] as EnvKey] = m[2].replace(/^(['"])(.*)\1$/, "$2");
+      if (!m || !(ENV_KEYS as readonly string[]).includes(m[1])) continue;
+      const quoted = m[2].trim().match(/^(['"])(.*)\1$/);
+      // Unquoted values end at an inline " # comment" (as in .env.example), like Next.js's own dotenv parsing.
+      const value = quoted ? quoted[2] : m[2].replace(/(^|\s+)#.*$/, "").trim();
+      if (value) out[m[1] as EnvKey] = value;
     }
   } catch {
     /* no file yet */

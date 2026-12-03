@@ -53,6 +53,7 @@
     "sap"
   ],
   "years_experience": null,
+  "email_enabled": false,
   "email_provider": "gmail_oauth",
   "email_label": "INBOX",
   "gmail_alerts_label": "Jobs_Alerts",

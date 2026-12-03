@@ -1,0 +1,56 @@
+{
+  "name": "HealthTech & Digital Health — Israel",
+  "description": "Israeli clinical AI, digital health and wellness companies with public ATS boards.",
+  "region": "Israel",
+  "verified": "2026-12-03",
+  "companies": [
+    {
+      "company": "Eleos Health",
+      "ats": "greenhouse",
+      "slug": "eleoshealth"
+    },
+    {
+      "company": "Nanit",
+      "ats": "greenhouse",
+      "slug": "nanit"
+    },
+    {
+      "company": "Aidoc",
+      "ats": "greenhouse",
+      "slug": "aidocmedical"
+    },
+    {
+      "company": "PhaseV",
+      "ats": "greenhouse",
+      "slug": "phasev"
+    },
+    {
+      "company": "OurRitual",
+      "ats": "ashby",
+      "slug": "ourritual"
+    },
+    {
+      "company": "Empathy",
+      "ats": "ashby",
+      "slug": "empathy"
+    },
+    {
+      "company": "Navina",
+      "ats": "comeet",
+      "slug": "navina",
+      "uid": "E6.00C"
+    },
+    {
+      "company": "Immunai",
+      "ats": "comeet",
+      "slug": "immunai",
+      "uid": "37.009"
+    },
+    {
+      "company": "MDClone",
+      "ats": "comeet",
+      "slug": "mdclone",
+      "uid": "66.004"
+    }
+  ]
+}

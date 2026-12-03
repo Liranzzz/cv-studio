@@ -5,7 +5,7 @@ import type { EmailSignal, TrackerStatus } from "@/lib/types";
 import { envWithLocal } from "./envLocal";
 import { CV_DIR, readTracker, writeTracker } from "./folders";
 import { llmJson } from "./llm";
-import { candidateName } from "./userConfig";
+import { candidateName, readUserConfig } from "./userConfig";
 
 const STATE_PATH = path.join(CV_DIR, "_gmail_sync_state.json");
 
@@ -13,7 +13,11 @@ export type Stage1Email = { id: string; thread_id: string; folder: string; compa
 type Signal = EmailSignal | "OTHER";
 
 /** Run ~/CV/sync_gmail.py (stage 1, zero tokens) and parse its one-line JSON output. */
+export const EMAIL_OFF_MESSAGE = "Email sync is off (it's optional: ATS job boards work without email). Turn it on in Settings → Email Inbox Sync.";
+
 export function runSyncScript<T>(args: string[] = []): Promise<T> {
+  // Email is optional: with it switched off, only the Settings connection test / label list may run.
+  if (!readUserConfig().email_enabled && !args.includes("--test") && !args.includes("--labels")) return Promise.reject(new Error(EMAIL_OFF_MESSAGE));
   return new Promise((resolve, reject) => {
     // .env.local carries the optional IMAP credentials (EMAIL_IMAP_HOST / EMAIL_ADDRESS / EMAIL_APP_PASSWORD).
     const proc = spawn("python3", [path.join(CV_DIR, "sync_gmail.py"), ...args], { cwd: CV_DIR, env: envWithLocal() });

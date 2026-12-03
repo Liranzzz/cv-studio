@@ -12,6 +12,7 @@ warn() { printf "\033[1;33m!!\033[0m %s\n" "$*"; }
 
 say "Checking prerequisites"
 command -v python3 >/dev/null || { echo "python3 is required (https://www.python.org/downloads/)"; exit 1; }
+python3 -c "import sys; sys.exit(sys.version_info < (3, 9))" || { echo "Python 3.9+ is required (found $(python3 --version 2>&1)). https://www.python.org/downloads/"; exit 1; }
 command -v npm >/dev/null || { echo "Node.js 20+ is required (https://nodejs.org)"; exit 1; }
 command -v pandoc >/dev/null || warn "pandoc missing: PDF export needs it (macOS: brew install pandoc)"
 command -v pdftotext >/dev/null || warn "pdftotext missing: importing a PDF CV needs it (macOS: brew install poppler)"
@@ -23,7 +24,8 @@ python3 cv_config.py init >/dev/null                       # user_config.json wi
 [ -f _tracker_status.json ] || echo '{}' > _tracker_status.json
 [ -f _ignored_jobs.json ] || echo '[]' > _ignored_jobs.json
 if [ ! -f dashboard/.env.local ]; then
-  printf '# CV Control Center secrets (AI key, optional IMAP password). Never commit this file.\n' > dashboard/.env.local
+  # Starts in Manual (copy-paste) AI mode: no key needed. Pick a provider any time in Settings → AI Provider.
+  cp dashboard/.env.example dashboard/.env.local
   chmod 600 dashboard/.env.local
 fi
 
