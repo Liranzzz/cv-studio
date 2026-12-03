@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import { CANDIDATES_PATH } from "@/lib/server/folders";
 import { findRawCandidate, jobId, readIgnored, writeIgnored } from "@/lib/server/jobs";
-import type { RejectedJob } from "@/lib/types";
+import { urlKey, type RejectedJob } from "@/lib/types";
 
-const clean = (url: unknown) => String(url ?? "").split("?")[0];
+const clean = (url: unknown) => urlKey(String(url ?? ""));
 
 function candidateUrls(): Set<string> {
   try {

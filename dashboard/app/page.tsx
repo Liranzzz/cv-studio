@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Briefcase, Check, FileText, Loader2, Radar, RefreshCw, Settings, Terminal, Undo2, X } from "lucide-react";
-import { cvCheckNote, type CvCheck } from "@/lib/types";
+import { cvCheckNote, urlKey, type CvCheck } from "@/lib/types";
 import type { CandidatesResponse, CompanyFolder, Job, RejectedJob, TrackerStatus } from "@/lib/types";
 import { RadarTab } from "@/components/RadarTab";
 import { SettingsTab, goToSection } from "@/components/SettingsTab";
@@ -178,7 +178,7 @@ export default function Home() {
   }
 
   async function restoreRejected(url: string) {
-    setRejected((r) => r.filter((x) => x.url.split("?")[0] !== url.split("?")[0]));
+    setRejected((r) => r.filter((x) => urlKey(x.url) !== urlKey(url)));
     await api("/api/reject", { method: "DELETE", json: { url } });
     await Promise.all([loadCandidates(), loadRejected()]);
   }

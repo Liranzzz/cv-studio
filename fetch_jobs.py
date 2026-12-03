@@ -53,6 +53,38 @@ from googleapiclient.discovery import build
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv_config  # noqa: E402  (~/CV/user_config.json: filters + job sources)
 
+# Query parameters that identify a posting, not tracking. Greenhouse-embedded careers pages share one URL for every role
+# (e.g. .../job-description/?gh_jid=123), so stripping the whole query would merge different roles into one id.
+# Keep in sync with urlKey() in dashboard/lib/types.ts: the dashboard derives each job's id from the same key.
+ID_PARAMS = ("gh_jid", "jid", "jobid", "job_id", "job", "id", "posting_id", "positionid", "reqid", "req_id")
+
+
+def url_key(url: str) -> str:
+    """A job URL without tracking parameters: the identity used for dedupe, ignores and the dashboard's job id."""
+    base, _, query = (url or "").partition("?")
+    keep = sorted(f"{k}={v}" for k, _, v in (part.partition("=") for part in query.split("&")) if k.lower() in ID_PARAMS and v)
+    return f"{base}?{'&'.join(keep)}" if keep else base
+
+
+def dedupe_candidates(items: list[dict]) -> list[dict]:
+    """One entry per job id (url_key), keeping the first position. When two share an id, the richer entry wins:
+    a manual add, then more job text, then the newer discovery."""
+    def rank(c: dict):
+        return (bool(c.get("manual")), len(c.get("raw_text") or ""), c.get("discovered_at") or c.get("added_at") or "")
+    best: dict[str, dict] = {}
+    for c in items:
+        k = url_key(c.get("url", ""))
+        if k not in best or rank(c) > rank(best[k]):
+            best[k] = c
+    seen, out = set(), []
+    for c in items:
+        k = url_key(c.get("url", ""))
+        if k not in seen:
+            seen.add(k)
+            out.append(best[k])
+    return out
+
+
 # --- Configuration ---
 CV_DIR = cv_config.CV_DIR  # $CV_HOME, else ~/CV
 GMAIL_DIR = Path.home() / ".gmail-mcp"
@@ -275,7 +307,7 @@ def load_ignored_jobs() -> set:
     try:
         data = json.loads(IGNORED_JOBS_PATH.read_text(encoding="utf-8"))
         if isinstance(data, list):
-            return {item.get("url", "").split("?")[0] for item in data if isinstance(item, dict)}
+            return {url_key(item.get("url", "")) for item in data if isinstance(item, dict)}
         if isinstance(data, dict):
             return set(data.keys())
     except Exception:
@@ -294,7 +326,7 @@ def load_manual_candidates(ignored_urls: set) -> list:
     now = datetime.now(timezone.utc)
     cooldowns = get_cooldown_companies()
     for c in old:
-        if not (isinstance(c, dict) and c.get("manual")) or c.get("url", "").split("?")[0] in ignored_urls:
+        if not (isinstance(c, dict) and c.get("manual")) or url_key(c.get("url", "")) in ignored_urls:
             continue
         try:
             added = datetime.fromisoformat(c["added_at"].replace("Z", "+00:00"))
@@ -708,7 +740,7 @@ def extract_urls_from_html(html: str) -> list:
             if li_match:
                 href = f"https://www.linkedin.com/jobs/view/{li_match.group(1)}"
             else:
-                href = href.split("?")[0]
+                href = url_key(href)
             urls.append(href)
     return list(dict.fromkeys(urls))
 
@@ -859,7 +891,7 @@ def scrape_secret_tel_aviv() -> list:
                 if "jobs.secrettelaviv.com/job/" in href:
                     title_text = a.get_text(strip=True)
                     if title_matches(title_text):
-                        jobs.append({"url": href.split("?")[0], "source": "Secret Tel Aviv"})
+                        jobs.append({"url": url_key(href), "source": "Secret Tel Aviv"})
             time.sleep(0.8)
         except Exception as e:
             print(f"Error scraping Secret Tel Aviv page {page}: {e}")
@@ -1038,7 +1070,7 @@ def fetch_and_clean_job_page(url: str, source: str) -> dict | None:
 
 # --- 8. Deterministic filtering ---
 def prefilter_candidate(job: dict, cooldowns: dict, ignored_urls: set) -> dict | None:
-    clean_url = job["url"].split("?")[0]
+    clean_url = url_key(job["url"])
     if clean_url in ignored_urls:
         return None
 
@@ -1138,13 +1170,13 @@ def previous_discoveries() -> dict:
         if isinstance(c, dict) and c.get("url"):
             seen = c.get("discovered_at") or fallback
             if seen:
-                out[c["url"].split("?")[0]] = seen
+                out[url_key(c["url"])] = seen
     return out
 
 
 def annotate_dates(job: dict, discovered: dict, now_iso: str) -> dict:
     """posted_at / discovered_at / source_type (+ alert_at for Gmail-alert jobs) on a candidate."""
-    clean = job["url"].split("?")[0]
+    clean = url_key(job["url"])
     if not job.get("posted_at"):
         job["posted_at"] = compute_posted_date(job.get("posted_age")) or (
             (datetime.now(timezone.utc).date() - timedelta(days=job["age_days"])).isoformat() if job.get("age_days") is not None else None)
@@ -1219,9 +1251,9 @@ def main():
     for s in (s for s in sources if s["type"] == "careers" and s.get("url")):
         page_items += [i for i in scrape_careers_source(s) if not covered_by_ats(i["url"])]
 
-    seen, unique_items = {r["url"].split("?")[0] for r in ats_records}, []
+    seen, unique_items = {url_key(r["url"]) for r in ats_records}, []
     for item in page_items:
-        u = item["url"].split("?")[0]
+        u = url_key(item["url"])
         if u not in seen and u not in ignored_urls:
             seen.add(u)
             unique_items.append(item)
@@ -1257,13 +1289,14 @@ def main():
             previous = json.loads(OUTPUT_PATH.read_text(encoding="utf-8")).get("candidates", [])
         except Exception:
             previous = []
-        found = {c["url"].split("?")[0] for c in candidates}
+        found = {url_key(c["url"]) for c in candidates}
         ignored_now = load_ignored_jobs()
-        candidates += [c for c in previous if not c.get("manual") and c["url"].split("?")[0] not in found | ignored_now
+        candidates += [c for c in previous if not c.get("manual") and url_key(c["url"]) not in found | ignored_now
                        and not is_locked(c.get("company", ""), cooldowns)]
     manual = load_manual_candidates(load_ignored_jobs())  # re-read: the dashboard may have changed it mid-scan
-    manual_urls = {c["url"].split("?")[0] for c in manual}
-    candidates = manual + [c for c in candidates if c["url"].split("?")[0] not in manual_urls]
+    manual_urls = {url_key(c["url"]) for c in manual}
+    candidates = manual + [c for c in candidates if url_key(c["url"]) not in manual_urls]
+    candidates = dedupe_candidates(candidates)  # never persist two entries with the same job id
 
     output = {
         "generated_at": datetime.now(timezone.utc).isoformat(),

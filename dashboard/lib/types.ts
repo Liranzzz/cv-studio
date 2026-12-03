@@ -1,5 +1,28 @@
 // Shared between API routes and the client UI.
 
+/**
+ * Query parameters that identify a posting rather than tracking. Greenhouse-embedded careers pages use one URL for every
+ * role (…/job-description/?gh_jid=123), so dropping the whole query would give different roles the same job id.
+ * Keep in sync with ID_PARAMS / url_key() in fetch_jobs.py.
+ */
+const ID_PARAMS = new Set(["gh_jid", "jid", "jobid", "job_id", "job", "id", "posting_id", "positionid", "reqid", "req_id"]);
+
+/** A job URL without tracking parameters: the identity behind job ids, dedupe, ignores and manual adds. */
+export function urlKey(url: string): string {
+  const q = (url ?? "").indexOf("?");
+  if (q < 0) return url ?? "";
+  const keep = url
+    .slice(q + 1)
+    .split("&")
+    .filter((part) => {
+      const [k, v] = part.split("=", 2);
+      return ID_PARAMS.has(k.toLowerCase()) && Boolean(v);
+    })
+    .sort();
+  const base = url.slice(0, q);
+  return keep.length ? `${base}?${keep.join("&")}` : base;
+}
+
 export type DomainTag = "AI Agents" | "B2B SaaS" | "B2C / Consumer" | "Fintech" | "HealthTech" | "Growth / PLG";
 export const DOMAIN_TAGS: DomainTag[] = ["AI Agents", "B2B SaaS", "B2C / Consumer", "Fintech", "HealthTech", "Growth / PLG"];
 

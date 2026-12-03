@@ -39,7 +39,10 @@ export function TriageTab({ jobs, gen, onGenerate, onReject, onOpenEditor, onAdd
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const seen = new Set<string>(); // one card per job id, even if the list ever arrives with a duplicate
     return jobs.filter((j) => {
+      if (seen.has(j.id)) return false;
+      seen.add(j.id);
       if (hideOld && (j.ageDays ?? 0) > 30) return false;
       if (tags.length && !tags.some((t) => j.tags.includes(t))) return false;
       if (q && !`${j.company} ${j.title} ${j.summary} ${j.requirements.join(" ")}`.toLowerCase().includes(q)) return false;
@@ -157,7 +160,7 @@ export function TriageTab({ jobs, gen, onGenerate, onReject, onOpenEditor, onAdd
         <ol className="space-y-3">
           {visible.map((job, i) => (
             <JobCard
-              key={job.id}
+              key={`${job.id}-${i}`}
               n={i + 1}
               job={job}
               gen={gen[job.id]}

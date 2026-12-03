@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { COOLDOWN_DAYS } from "@/lib/types";
+import { COOLDOWN_DAYS, urlKey } from "@/lib/types";
 import { CANDIDATES_PATH, CV_DIR, findFolderForCompany, listCompanyFolders, normalizeCompany } from "./folders";
 import { readIgnored, writeIgnored } from "./jobs";
 import { pythonBin } from "./python";
@@ -122,11 +122,11 @@ export function insertManualCandidate(entry: ManualCandidate) {
   } catch {
     data = { generated_at: null, total_scanned: 0, candidates: [] };
   }
-  const clean = entry.url.split("?")[0];
-  data.candidates = [entry, ...(data.candidates ?? []).filter((c) => c.url.split("?")[0] !== clean)];
+  const clean = urlKey(entry.url);
+  data.candidates = [entry, ...(data.candidates ?? []).filter((c) => urlKey(c.url) !== clean)];
   data.candidates_count = data.candidates.length;
   fs.writeFileSync(CANDIDATES_PATH, JSON.stringify(data, null, 2) + "\n");
 
   const ignored = readIgnored();
-  if (ignored.some((e) => e.url.split("?")[0] === clean)) writeIgnored(ignored.filter((e) => e.url.split("?")[0] !== clean));
+  if (ignored.some((e) => urlKey(e.url) === clean)) writeIgnored(ignored.filter((e) => urlKey(e.url) !== clean));
 }

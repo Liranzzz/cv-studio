@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import type { CandidatesResponse, DomainTag, Job } from "@/lib/types";
+import { urlKey, type CandidatesResponse, type DomainTag, type Job } from "@/lib/types";
 import { CANDIDATES_PATH, IGNORED_PATH, findFolderForCompany, isDraft, isLocked, listCompanyFolders, normalizeCompany } from "./folders";
 
 export type RawCandidate = {
@@ -29,7 +29,7 @@ export type RawCandidate = {
 // `candidate` is a snapshot of the job at reject time, so "Restore to Triage" works after a rescan dropped it.
 export type IgnoredEntry = { url: string; company?: string; title?: string; rejected_at?: string; candidate?: RawCandidate };
 
-export const jobId = (url: string) => crypto.createHash("sha1").update(url.split("?")[0]).digest("hex").slice(0, 12);
+export const jobId = (url: string) => crypto.createHash("sha1").update(urlKey(url)).digest("hex").slice(0, 12);
 
 export function readIgnored(): IgnoredEntry[] {
   try {
@@ -170,14 +170,16 @@ export function loadCandidates(): CandidatesResponse {
     return { generatedAt: null, totalScanned: 0, skippedCount: 0, inPipelineCount: 0, jobs: [] };
   }
 
-  const ignored = new Set(readIgnored().map((i) => i.url.split("?")[0]));
+  const ignored = new Set(readIgnored().map((i) => urlKey(i.url)));
   const folders = listCompanyFolders();
   const byKey = new Map<string, Job>();
+  const seenIds = new Set<string>(); // older candidates.json files can list the same job twice: one entry per id
   let inPipeline = 0;
 
   for (const c of data.candidates ?? []) {
-    const url = c.url.split("?")[0];
-    if (ignored.has(url)) continue;
+    const url = urlKey(c.url);
+    if (ignored.has(url) || seenIds.has(jobId(url))) continue;
+    seenIds.add(jobId(url));
     const text = c.raw_text ?? "";
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
     const company = (c.company ?? "").trim() || "Unknown company";
@@ -252,8 +254,12 @@ export function loadCandidates(): CandidatesResponse {
     }
   }
 
+  // Two postings merged above can never leave two cards with one id, but guard anyway: React keys must be unique.
+  const unique = new Map<string, Job>();
+  for (const j of byKey.values()) if (!unique.has(j.id)) unique.set(j.id, j);
+
   // Manually added jobs stay pinned at the top (newest first, as stored), then everything else newest-first.
-  const jobs = [...byKey.values()].sort((a, b) => Number(b.manual) - Number(a.manual) || (a.manual ? 0 : (a.ageDays ?? Infinity) - (b.ageDays ?? Infinity)));
+  const jobs = [...unique.values()].sort((a, b) => Number(b.manual) - Number(a.manual) || (a.manual ? 0 : (a.ageDays ?? Infinity) - (b.ageDays ?? Infinity)));
   return {
     generatedAt: data.generated_at ?? null,
     totalScanned: data.total_scanned ?? 0,
