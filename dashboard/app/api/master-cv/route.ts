@@ -37,17 +37,22 @@ const PDF_UNREADABLE =
 /** pypdf fallback (installed into ~/CV/.venv by setup.sh); the file path is passed as an argument, never interpolated. */
 const PYPDF_SCRIPT = `import sys
 from pypdf import PdfReader
-sys.stdout.write("\\n\\n".join((page.extract_text() or "") for page in PdfReader(sys.argv[1]).pages))`;
+reader = PdfReader(sys.argv[1])
+pages = []
+for i, page in enumerate(reader.pages):  # every page, in order: nothing on page 2+ may be lost
+    pages.append(page.extract_text() or "")
+sys.stdout.write("\\n\\n".join(pages))`;
 
 /**
- * PDF -> text: poppler's pdftotext (Homebrew paths first, since the dev server's PATH often lacks them, then PATH),
+ * PDF -> text, ALL pages: poppler's pdftotext (Homebrew paths first, since the dev server's PATH often lacks them, then PATH),
  * else Python pypdf. A missing binary, or one that fails on this file, moves on to the next option.
  */
 async function pdfText(src: string): Promise<string> {
   const candidates = [...["/opt/homebrew/bin/pdftotext", "/usr/local/bin/pdftotext"].filter((p) => fs.existsSync(p)), "pdftotext"];
   for (const bin of candidates) {
     try {
-      return (await run(bin, ["-layout", src, "-"], { env: ENV, maxBuffer: 20e6 })).stdout;
+      // No -f/-l: pdftotext reads every page. Pages are separated by form feeds; turn them into blank lines.
+      return (await run(bin, ["-layout", "-enc", "UTF-8", src, "-"], { env: ENV, maxBuffer: 20e6 })).stdout.replace(/\f/g, "\n\n");
     } catch {
       /* ENOENT or an unreadable file: try the next option */
     }
@@ -76,7 +81,9 @@ async function extractText(file: File): Promise<string> {
 }
 
 /** The lossless "CV text -> master CV Markdown" conversion prompt (sent to the provider, or copied in manual mode). */
-const conversionPrompt = (raw: string) => `Convert this CV text into clean Markdown, LOSSLESSLY. It becomes the person's master CV: a knowledge bank the job-specific CVs are later selected from, so nothing may be lost or invented.
+const conversionPrompt = (raw: string) => `Convert the ENTIRE multi-page resume below into structured Markdown (Master_CV.md), LOSSLESSLY. It becomes the person's master CV: a knowledge bank the job-specific CVs are later selected from, so nothing may be lost or invented.
+
+Process EVERY page from top to bottom, including all earlier roles, dates, education and skills on page 2 or 3. Do NOT summarize, omit or truncate any section, job or year.
 
 Rules:
 - Keep the CV's ORIGINAL section titles, in the original order, as "## " headings, word for word (do not rename, merge or split sections, and do not add sections the CV doesn't have).
@@ -86,7 +93,7 @@ Rules:
 - Never invent anything. Output only the Markdown: no preamble, no code fences, no comments.
 
 <cv_text>
-${raw.slice(0, 60000)}
+${raw}
 </cv_text>`;
 
 /** Upload an existing CV -> a draft Master_CV.md (NOT saved: it opens in the editor for review, then "Save Master CV"). */
@@ -101,10 +108,12 @@ export async function POST(req: Request) {
     const prompt = conversionPrompt(raw);
     // Manual (copy-paste) mode: hand the prompt to the user; they paste the AI chat's reply into the editor and save.
     if (aiMode() === "manual") return Response.json({ manual: true, prompt, chars: raw.length });
+    // 32K output tokens: room for a long multi-page CV (a cut-off reply throws instead of returning half a CV).
     const draft = (await llmText({ prompt, maxTokens: 32000, effort: "high" }))
       .replace(/^```\w*\n?|```\s*$/g, "")
       .trim();
-    // Zero-token check: every number in the source must survive the conversion.
+    // Zero-token check: every number in the source should survive the conversion. Missing ones are a warning, not an
+    // error: the draft is still returned and can be saved as-is (e.g. a dropped page number is fine).
     const kept = new Set(numbersIn(draft).flatMap((n) => [n.value, n.base]));
     const missingNumbers = [...new Set(numbersIn(raw).filter((n) => !kept.has(n.value) && !kept.has(n.base)).map((n) => n.raw))];
     return Response.json({ draft: draft + "\n", chars: raw.length, missingNumbers });

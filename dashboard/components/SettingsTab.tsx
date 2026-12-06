@@ -91,20 +91,25 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-function Msg({ m }: { m: { ok: boolean; text: string } | null }) {
+type ActionMsg = { ok: boolean; text: string; warn?: boolean };
+
+function Msg({ m }: { m: ActionMsg | null }) {
   if (!m) return null;
-  return <p className={`rounded-lg px-3 py-2 text-sm ${m.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"}`}>{m.text}</p>;
+  const tone = m.warn ? "bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200" : m.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700";
+  return <p className={`rounded-lg px-3 py-2 text-sm ${tone}`}>{m.text}</p>;
 }
 
 function useAction() {
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const run = useCallback(async (key: string, fn: () => Promise<string | void>) => {
+  const [msg, setMsg] = useState<ActionMsg | null>(null);
+  // Return a string for success, or { warn } for a non-blocking amber notice; throw for an error.
+  const run = useCallback(async (key: string, fn: () => Promise<string | { warn: string } | void>) => {
     setBusy(key);
     setMsg(null);
     try {
-      const text = await fn();
-      if (text) setMsg({ ok: true, text });
+      const result = await fn();
+      if (typeof result === "string" && result) setMsg({ ok: true, text: result });
+      else if (result && typeof result === "object") setMsg({ ok: true, warn: true, text: result.warn });
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     } finally {
@@ -521,7 +526,8 @@ function MasterCvSection({ onSaved }: { onSaved: () => void }) {
               setManualPrompt(null);
               setText(d.draft);
               const lost: string[] = d.missingNumbers ?? [];
-              if (lost.length) throw new Error(`Converted ${file.name} into a draft below, but these numbers from the file are missing from it: ${lost.join(", ")}. Add them back before saving.`);
+              if (lost.length)
+                return { warn: `Draft created below. Notice: these numbers from your file weren't included: ${lost.join(", ")}. Review the text below or click Save Master CV to keep as-is.` };
               return `Converted ${file.name} losslessly into a draft below (all numbers kept). Review it, then Save Master CV.`;
             });
           }}
