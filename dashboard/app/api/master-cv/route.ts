@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { CV_DIR } from "@/lib/server/folders";
 import { numbersIn } from "@/lib/server/cvValidate";
 import { aiMode, llmText } from "@/lib/server/llm";
+import { pythonBin } from "@/lib/server/python";
 import { MASTER_CV_EXAMPLE_PATH, MASTER_CV_PATH, masterCvState } from "@/lib/server/settings";
 
 const run = promisify(execFile);
@@ -30,7 +31,35 @@ export async function PUT(req: Request) {
   return Response.json({ ok: true, state: masterCvState() });
 }
 
-/** Extract plain text from an uploaded CV, locally: pdftotext for PDF, pandoc for DOCX, as-is for TXT/MD. */
+const PDF_UNREADABLE =
+  "Could not read PDF automatically (missing poppler/pdftotext). Install via 'brew install poppler' or upload a .docx / .txt file instead.";
+
+/** pypdf fallback (installed into ~/CV/.venv by setup.sh); the file path is passed as an argument, never interpolated. */
+const PYPDF_SCRIPT = `import sys
+from pypdf import PdfReader
+sys.stdout.write("\\n\\n".join((page.extract_text() or "") for page in PdfReader(sys.argv[1]).pages))`;
+
+/**
+ * PDF -> text: poppler's pdftotext (Homebrew paths first, since the dev server's PATH often lacks them, then PATH),
+ * else Python pypdf. A missing binary, or one that fails on this file, moves on to the next option.
+ */
+async function pdfText(src: string): Promise<string> {
+  const candidates = [...["/opt/homebrew/bin/pdftotext", "/usr/local/bin/pdftotext"].filter((p) => fs.existsSync(p)), "pdftotext"];
+  for (const bin of candidates) {
+    try {
+      return (await run(bin, ["-layout", src, "-"], { env: ENV, maxBuffer: 20e6 })).stdout;
+    } catch {
+      /* ENOENT or an unreadable file: try the next option */
+    }
+  }
+  try {
+    return (await run(pythonBin(), ["-I", "-c", PYPDF_SCRIPT, src], { env: ENV, maxBuffer: 20e6, timeout: 60_000 })).stdout;
+  } catch {
+    throw new Error(PDF_UNREADABLE);
+  }
+}
+
+/** Extract plain text from an uploaded CV, locally: pdftotext (or pypdf) for PDF, pandoc for DOCX, as-is for TXT/MD. */
 async function extractText(file: File): Promise<string> {
   const ext = path.extname(file.name).toLowerCase();
   if (ext === ".txt" || ext === ".md") return await file.text();
@@ -38,7 +67,7 @@ async function extractText(file: File): Promise<string> {
   const src = path.join(tmp, `upload${ext}`);
   try {
     fs.writeFileSync(src, Buffer.from(await file.arrayBuffer()));
-    if (ext === ".pdf") return (await run("pdftotext", ["-layout", src, "-"], { env: ENV, maxBuffer: 20e6 })).stdout;
+    if (ext === ".pdf") return await pdfText(src);
     if (ext === ".docx") return (await run("pandoc", [src, "-t", "plain", "--wrap=none"], { env: ENV, maxBuffer: 20e6 })).stdout;
     throw new Error("Upload a .pdf, .docx, .txt or .md file.");
   } finally {
