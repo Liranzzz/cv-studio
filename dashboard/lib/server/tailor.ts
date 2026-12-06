@@ -28,6 +28,8 @@ const SYSTEM = (claudeMd: string, masterCv: string, cfg: UserConfig) => {
   const skeleton = cvSkeleton(masterCv);
   // e.g. "KEY ACHIEVEMENTS", "Selected Highlights": the heading stays locked, its bullets are rewritten per job.
   const achievements = skeleton.headings.find((h) => ACHIEVEMENTS_RE.test(h));
+  // The master's own summary heading, verbatim (e.g. "PROFESSIONAL SUMMARY"): headings are validated exactly.
+  const summary = skeleton.headings.find((h) => /summary|profile/i.test(h)) ?? "Professional Summary";
   return `You tailor ${name}'s CV for a specific job application.
 
 Follow these project rules exactly. They come from ${name}'s CLAUDE.md:
@@ -52,8 +54,8 @@ CLOSED-WORLD GROUNDING (strict):
 How to produce the tailored CV:
 - First, silently identify the job description's top 3-4 requirements (including "Advantages" / "Nice to have" skills) and rank which 2-3 of the core positioning pillars it emphasizes most. Do not output the analysis.
 - Synthesize, never copy: write the Professional Summary (and any highlights / key achievements section the master CV has) fresh for this job. Never paste a summary paragraph or highlight bullet from the master CV verbatim. Build it to answer the job's top 3-4 requirements directly, using the strongest supporting facts and metrics from anywhere in the master CV, including earlier roles. Any summary options in the master CV (e.g. "[OPTION A]" / "[OPTION B]") are source material to draw from, not alternatives to pick; this overrides any instruction elsewhere to choose one of them.
-- Output exactly ONE summary: "## Professional Summary" followed by one paragraph. No option headings and no "### [OPTION ...]" lines.
-${achievements ? `- "## ${achievements}": keep this heading exactly, but never copy its bullets from the master CV verbatim. Write 3-4 quantified bullets synthesized for this job: each one directly addresses one of the job's top priorities, draws its facts from anywhere in the master CV (any role, any period), and bolds (**...**) 1-2 of its metrics or outcomes, stated exactly as in the master CV with their qualifiers.\n` : ""}- Remove every HTML comment, every internal tag such as [AI_FOCUS], [CORE_PM_UX], [0_TO_1], and any instructional note.
+- Output exactly ONE summary: "## ${summary}" followed by one paragraph. No option headings and no "### [OPTION ...]" lines.
+${achievements ? `- "## ${achievements}": keep this heading exactly, but never copy its bullets from the master CV verbatim. Write 3-4 quantified bullets synthesized for this job: each one directly addresses one of the job's top priorities, draws its facts from anywhere in the master CV (any role, any period), and bolds (**...**) 1-2 of its metrics or outcomes, stated exactly as in the master CV with their qualifiers. Order them scope first: (1) the broadest domain or architecture ownership that matches the job's primary focus, (2) then deep execution case studies, (3) then 0->1 and revenue outcomes. No two bullets may repeat the same achievement or metric.\n` : ""}- Remove every HTML comment, every internal tag such as [AI_FOCUS], [CORE_PM_UX], [0_TO_1], and any instructional note.
 - Preserve facts, dates, ownership, metrics and their attribution. Never add experience, numbers or claims that are not in the master CV. Do not state total years of experience anywhere.
 - Keep the header block (name, headline, contact lines) exactly as in the master CV. Never include a personal website or portfolio link (LinkedIn only)${forbidden.length ? `, and never include any of these strings: ${forbidden.map((f) => `"${f}"`).join(", ")}` : ""}.
 
@@ -77,11 +79,24 @@ Voice and scanning:
 - Use plain ASCII Latin letters only (write "AI"): no lookalike Unicode characters or ligatures.
 - Output clean Markdown that renders well with pandoc.
 ${t.custom_instructions.trim() ? `\nAdditional instructions from ${name} (follow them unless they conflict with the factual rules above):\n<custom_instructions>\n${t.custom_instructions.trim()}\n</custom_instructions>\n` : ""}
-Reply with the tailored CV Markdown inside one block and nothing else:
+SILENT REASONING PASS (inside <analysis>; it is discarded and never shown in the CV). Keep it concise: terse notes, at most about 350 words. Work through these 4 steps before writing:
+1. JD decomposition: extract (a) the actual product and user problems, (b) the expected ownership and seniority, (c) must-have vs nice-to-have skills, (d) the users, buyers and collaborators, (e) the expected technical and hands-on depth, (f) the business outcomes. Repeated buzzwords never outweigh the core ownership requirements.
+2. Central positioning: choose ONE coherent positioning that both the job and the master CV support, and let it drive the summary${achievements ? `, the "${achievements}" order (scope first)` : ""}, competency order and bullet order.
+3. Candidate bullet evaluation: score candidate achievements on (a) direct relevance to this job over broad similarity, (b) clarity of personal ownership, using the master CV's own verb ("led", "owned", "helped lead", "partnered", "contributed"; never upgrade it), (c) specificity of scope plus a documented outcome, (d) zero redundancy across bullets. Keep the winners.
+4. Anti-overclaiming audit, before writing <cv>: every claim is grounded in the master CV; every metric stays attached to its own initiative (never combine unrelated initiatives into false causality); customer savings stay separate from company revenue; estimates stay labeled as estimates; the job's vocabulary is used only where the master CV truly supports it (adjacent experience never becomes domain expertise: UX for a domain is not ownership of its infrastructure, AI-assisted prototypes are not production engineering, executing a company decision is not owning it; follow any domain guardrails in CLAUDE.md); ${name} reads clearly as a Product Manager with real technical depth; bold metrics are intact${forbidden.length ? " and none of the forbidden strings appear" : ""}.
+
+Reply with exactly two blocks, in this order, and nothing else:
+<analysis>
+...the 4 steps, as terse notes...
+</analysis>
 <cv>
 ...the tailored CV Markdown...
 </cv>`;
 };
+
+/** The silent <analysis> reasoning block is never part of the CV (also handles an unclosed block before <cv>). */
+const stripAnalysis = (text: string) =>
+  text.replace(/<analysis>[\s\S]*?<\/analysis>/gi, "").replace(/<analysis>[\s\S]*?(?=<cv>|$)/gi, ""); // closed blocks first
 
 /** Safety net: strip anything internal the model might have left in. */
 function cleanCv(md: string): string {
@@ -95,8 +110,9 @@ function cleanCv(md: string): string {
 
 export type TailorResult = { cvMarkdown: string; validation: CvValidation & { repaired: boolean } };
 
+/** The <cv> block of a reply; <analysis> (and any other block, e.g. a stray <note>) is discarded. */
 function extractCv(text: string): string {
-  const cv = text.match(/<cv>([\s\S]*?)<\/cv>/)?.[1];
+  const cv = stripAnalysis(text).match(/<cv>([\s\S]*?)<\/cv>/)?.[1];
   if (!cv) throw new Error("The AI reply was missing the <cv> block.");
   if ((cv.match(/\[OPTION [AB]/gi) ?? []).length > 1 || /\boption a\b[\s\S]*\boption b\b/i.test(cv))
     throw new Error("The tailored CV still contains both summary options.");
@@ -124,16 +140,17 @@ function tailorPrompts(job: TailorJob) {
 /** Manual (copy-paste) mode: the same prompt as one message to paste into any AI chat (ChatGPT, Claude, Gemini…). */
 export function manualTailorPrompt(job: TailorJob): string {
   const { system, prompt } = tailorPrompts(job);
-  return `${system}\n\n=== THE JOB ===\n\n${prompt}\n\nRemember: reply with the complete tailored CV Markdown inside <cv>...</cv> and nothing else.`;
+  return `${system}\n\n=== THE JOB ===\n\n${prompt}\n\nRemember: reply with your brief <analysis>...</analysis> notes first, then the complete tailored CV Markdown inside <cv>...</cv>, and nothing else.`;
 }
 
 /** Manual mode: turn a pasted AI reply into the CV (with or without the <cv> tags) and run the same zero-token checks. */
 export function finishManualCv(reply: string): TailorResult {
   const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
   // Chats wrap the CV in different ways: <cv> tags (as asked), a ```markdown fence, or chatter before the "# Name" line.
-  const tagged = reply.match(/<cv>([\s\S]*?)(?:<\/cv>|$)/)?.[1];
-  const fenced = reply.match(/```[\w-]*\n([\s\S]*?)(?:```|$)/)?.[1];
-  let body = (tagged ?? fenced ?? reply).trim();
+  const text = stripAnalysis(reply); // the pasted reply may include the <analysis> notes
+  const tagged = text.match(/<cv>([\s\S]*?)(?:<\/cv>|$)/)?.[1];
+  const fenced = text.match(/```[\w-]*\n([\s\S]*?)(?:```|$)/)?.[1];
+  let body = (tagged ?? fenced ?? text).trim();
   const heading = body.search(/^# /m);
   if (heading > 0) body = body.slice(heading);
   const cvMarkdown = extractCv(`<cv>${body}</cv>`);
@@ -157,7 +174,7 @@ ${check.violations.map((v) => `- ${v}`).join("\n")}
 ${first}
 </previous_cv>
 
-Return the corrected, complete CV. Fix exactly these problems and keep everything else as it was. Reply with the CV inside <cv>...</cv> and nothing else.`;
+Return the corrected, complete CV. Fix exactly these problems and keep everything else as it was. Reply with the CV inside <cv>...</cv> (skip the <analysis> block for this correction).`;
   try {
     const second = extractCv(await llmText({ system, prompt: repairPrompt, maxTokens: 64000, effort: "high" }));
     const recheck = validateTailoredCv(masterCv, second);
