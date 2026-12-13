@@ -423,6 +423,7 @@ export default function Home() {
             folders={applied}
             onStatusChange={setStatus}
             onOpenEditor={openEditor}
+            onFoldersChanged={loadFolders}
             onSynced={(text, ok) => {
               showBanner({ text, error: !ok });
               loadFolders();

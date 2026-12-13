@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { ExternalLink, Loader2, Mail, Search, Settings, X } from "lucide-react";
 import { COOLDOWN_DAYS, TRACKER_STATUSES, type CompanyFolder, type EmailInfo, type TrackerStatus } from "@/lib/types";
+import { InterviewPrepButton } from "./InterviewPrepButton";
 import { Badge, Button, api, relativeTime } from "./ui";
 
 const EMAIL_PILL: Record<EmailInfo["signal"], { label: string; tone: "sky" | "violet" | "rose" }> = {
@@ -29,10 +30,11 @@ const STATUS_TONE: Record<string, "sky" | "emerald" | "violet" | "rose" | "slate
  * Tab 3: every submitted application (Applied, Interviewing, Rejected, Archived, plus pre-tracker folders).
  * Drafts live in Tab 2; choosing "Draft" in the dropdown moves a company back there and clears its cooldown.
  */
-export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced }: {
+export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced, onFoldersChanged }: {
   folders: CompanyFolder[]; // already filtered to non-Draft
   onStatusChange: (folder: string, status: TrackerStatus | "") => void;
   onOpenEditor: (folder: string, cvFile: string) => void;
+  onFoldersChanged: () => void;
   onSynced: (summary: string, ok: boolean) => void; // page banner + reload
 }) {
   const [query, setQuery] = useState("");
@@ -162,6 +164,9 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced }: {
                         ))}
                       </select>
                       {f.status && <Badge tone={STATUS_TONE[f.status] ?? "slate"}>{f.status}</Badge>}
+                      {f.status === "Interviewing" && (
+                        <InterviewPrepButton size="sm" showFile={false} folder={f.name} company={f.name.replace(/_/g, " ")} prepAt={f.prepAt} onChanged={onFoldersChanged} />
+                      )}
                       {f.email && (
                         <button
                           onClick={() => setOpenEmail(openEmail === f.name ? null : f.name)}

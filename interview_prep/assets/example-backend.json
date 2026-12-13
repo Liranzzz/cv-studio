@@ -1,0 +1,306 @@
+{
+  "meta": {
+    "id": "ledgerly-senior-backend",
+    "lang": "en",
+    "dir": "ltr",
+    "title": "Interview Prep: Ledgerly — Senior Backend Engineer | Omer Katz",
+    "brand": "Ledgerly — Senior Backend",
+    "sub": "Technical round · Zoom 14:00 · Omer Katz (EM, Payments Platform) · FICTIONAL EXAMPLE"
+  },
+  "emergency": {
+    "steps": [
+      "One breath. Actually take it.",
+      "Say: \"Good question — let me think about it for a second.\"",
+      "Three seconds of silence. Long for you, normal for them.",
+      "Start from one true thing you know, and bridge to the ledger migration or the duplicate-charge incident."
+    ],
+    "core": "**Your line:** I build backend systems that stay correct under load — I've led a ledger migration with zero data loss and cut p99 latency by 60% on a payments API."
+  },
+  "background": [
+    {
+      "id": "bg-role",
+      "nav": "The real shape of the role",
+      "badge": { "type": "core", "text": "Role analysis • 70% build / 30% operate" },
+      "title": "The real shape of the role: 70% building, 30% keeping money correct",
+      "blocks": [
+        {
+          "type": "card",
+          "h3": "How to frame the role in the conversation",
+          "paragraphs": [
+            "The JD reads like a feature role, but every bullet is about **correctness under load**: reconciliation, retries, [[Idempotency key|idempotent]] APIs, on-call for the payments path.",
+            "Lead with **reliability and data correctness**. Speed of delivery is the second message, not the first."
+          ]
+        },
+        {
+          "type": "diagram",
+          "nodes": [
+            { "color": "core", "title": "70% Build", "body": "Go services on Postgres and Kafka; new payout flows; API design for external merchants." },
+            { "color": "design", "title": "30% Operate", "body": "On-call rotation, incident reviews, [[p99 latency]] budgets, reconciliation jobs that must never double-count." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bg-interviewer",
+      "nav": "Who's interviewing: Omer Katz",
+      "badge": { "type": "verified", "text": "Verified • interviewer profile" },
+      "title": "Omer Katz (Engineering Manager, Payments Platform)",
+      "blocks": [
+        {
+          "type": "card",
+          "h3": "Verified background",
+          "bullets": [
+            "EM of Payments Platform at Ledgerly since 2023.",
+            "Before that, 6 years as a backend engineer on a card-processing team."
+          ]
+        },
+        {
+          "type": "card",
+          "h3": "How to talk with him",
+          "bullets": [
+            "**Go one layer deeper than asked:** name the isolation level, the retry policy, the failure mode.",
+            "**Bring numbers from production:** latency, volume, error rates, incident duration.",
+            "**Name the trade-off before he does:** what you gave up and why it was worth it."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bg-company",
+      "nav": "Ledgerly: product and stack",
+      "badge": { "type": "verified", "text": "Verified • company and stack" },
+      "title": "Ledgerly: what they build and what it runs on",
+      "blocks": [
+        {
+          "type": "card",
+          "h3": "Product and customers",
+          "paragraphs": [
+            "Ledgerly sells a payouts and reconciliation API to marketplaces. Merchants call it to split and send money to sellers.",
+            "**Stack (from the JD and engineering blog):** Go, Postgres, Kafka, Kubernetes on AWS, Datadog."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bg-scale",
+      "nav": "Their scale problems (fact vs. hypothesis)",
+      "badge": { "type": "mixed", "text": "Verified vs. hypothesis" },
+      "title": "Their scale problems: what's known and what's a guess",
+      "blocks": [
+        {
+          "type": "card",
+          "h3": "✅ Verified",
+          "paragraphs": [
+            "Their engineering blog has a postmortem about duplicate payouts caused by client retries during a Kafka rebalance."
+          ]
+        },
+        {
+          "type": "card",
+          "h3": "🔶 Hypothesis: what it means for you",
+          "paragraphs": [
+            "Expect questions on [[Idempotency key|idempotency]], [[Outbox pattern|reliable event publishing]] and [[Exactly-once]] claims. Your duplicate-charge story maps directly onto their postmortem."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bg-fit",
+      "nav": "Fit map + topics to refresh",
+      "badge": { "type": "core", "text": "Fit map • you vs. the role" },
+      "title": "Fit map and topics to refresh",
+      "blocks": [
+        {
+          "type": "diagram",
+          "nodes": [
+            { "color": "deepdive", "title": "Correctness at scale", "body": "Led the ledger migration (zero data loss, 40M rows) and fixed the duplicate-charge bug." },
+            { "color": "core", "title": "Their stack", "body": "4 years of Go and Postgres in production; Kafka as a consumer, not an operator." },
+            { "color": "story", "title": "Operating", "body": "On-call lead for 2 years; wrote the incident-review template the team still uses." }
+          ]
+        },
+        {
+          "type": "card",
+          "h3": "Refresh before the call (30 min max)",
+          "bullets": [
+            "Postgres [[Isolation level|isolation levels]]: when Read Committed lets a double-spend through.",
+            "Kafka [[Consumer group|consumer groups]] and rebalances: why they cause redelivery.",
+            "[[Outbox pattern]] vs. dual writes.",
+            "[[Backpressure]] in a Go worker pool."
+          ]
+        }
+      ]
+    }
+  ],
+  "interview": [
+    {
+      "id": "int-intro",
+      "category": "frame",
+      "tag": "Frame • opening",
+      "tile": "Intro (2 min)",
+      "title": "Introduce yourself (2 minutes)",
+      "action": "Lead with correctness under load, name one number, and land on why payments.",
+      "spoken": [
+        "\"I'm a backend engineer with ==7 years building payment and billing systems==, mostly in Go and Postgres.",
+        "At my current company I ==led the migration of our ledger== — 40 million rows to a new double-entry schema — with ==zero data loss and no downtime==. I also own the payments API, where I ==cut p99 latency by 60%==.",
+        "What draws me to Ledgerly is that ==correctness is the product==. Your postmortem on duplicate payouts read like a problem I've already lived through.\""
+      ],
+      "anchors": ["7 years, payments, Go + Postgres", "Ledger migration: 40M rows, zero loss", "Correctness is the product"]
+    },
+    {
+      "id": "int-deep-ledger",
+      "category": "deepdive",
+      "tag": "Deep-dive • project",
+      "tile": "The ledger migration",
+      "title": "Deep-dive: migrating the ledger with zero data loss",
+      "action": "Walk him through the architecture, your exact part, and the one decision you'd change.",
+      "spoken": [
+        "\"The old ledger stored balances as mutable columns. Every bug meant ==money we couldn't explain==.",
+        "I designed a ==double-entry schema== and ran both systems in parallel: ==dual-read with a nightly diff job==, so we caught every mismatch before cutover.",
+        "Cutover was a ==feature-flagged switch per merchant==. We moved 40 million rows over three weeks with zero data loss.",
+        "What I'd change: I'd use an [[Outbox pattern|outbox]] from day one instead of dual writes. We spent a week chasing a write that landed in one store and not the other.\""
+      ],
+      "anchors": ["Mutable balances → unexplainable money", "Parallel run + nightly diff", "Per-merchant flag; would add outbox"],
+      "extra": [
+        { "summary": "If he asks: how did you validate correctness?", "body": ["\"The diff job compared per-account sums and entry counts nightly, and paged us on any non-zero delta. We had zero deltas for 10 days before the first cutover.\""] }
+      ]
+    },
+    {
+      "id": "int-deep-latency",
+      "category": "deepdive",
+      "tag": "Deep-dive • performance",
+      "tile": "Cutting p99 by 60%",
+      "title": "Deep-dive: cutting p99 latency by 60% on the payments API",
+      "action": "Show the measuring before the fixing: profile, find the real cause, then change one thing.",
+      "spoken": [
+        "\"Our [[p99 latency]] was 1.8 seconds while the median was 90 milliseconds, so the problem was ==in the tail, not the average==.",
+        "Tracing showed ==lock contention on a hot merchant row==: every payout updated the same balance.",
+        "I moved balance updates to ==append-only entries with a periodic rollup==. p99 dropped to 700 milliseconds, ==a 60% cut==, without new infrastructure.\""
+      ],
+      "anchors": ["Tail, not average", "Hot-row lock contention", "Append-only + rollup → −60%"]
+    },
+    {
+      "id": "int-design",
+      "category": "design",
+      "kind": "design",
+      "tag": "System design • likely question",
+      "tile": "Design an idempotent payouts API",
+      "title": "System design: an idempotent payouts API",
+      "action": "Drive the conversation: ask about scale first, then go layer by layer, and say each trade-off out loud.",
+      "prompt": "\"Design an API that lets merchants send payouts to sellers, where a retry must never pay twice.\"",
+      "steps": [
+        { "label": "Requirements and scale", "body": ["Ask: payouts per second at peak? Latency target? Is the external bank call sync or async?", "Say your assumption: ~500 payouts/sec peak, async settlement."] },
+        { "label": "API", "body": ["`POST /payouts` with a required [[Idempotency key]] header. Return 202 with a payout id; the same key returns the same response."] },
+        { "label": "Data model", "body": ["`payouts` table with a unique constraint on (merchant_id, idempotency_key). Double-entry ledger rows written in the same transaction."] },
+        { "label": "Architecture", "body": ["API → Postgres (payout + [[Outbox pattern|outbox]] row in one transaction) → relay → Kafka → bank workers."] },
+        { "label": "Failure modes", "body": ["Bank timeout: retry with the same bank-side reference. Worker crash: Kafka redelivers, the worker checks payout state first. Never trust [[Exactly-once]] — design for at-least-once plus dedupe."] },
+        { "label": "Trade-offs", "body": ["Outbox adds latency (a relay hop) but removes dual-write loss. Unique constraint costs a write lock per key; fine at 500/sec, partition by merchant beyond that."] }
+      ],
+      "anchors": ["Scale first, then layers", "Idempotency key + unique constraint", "Outbox, at-least-once + dedupe"]
+    },
+    {
+      "id": "int-testing",
+      "category": "core",
+      "tag": "Core anchor",
+      "tile": "Testing money code",
+      "title": "How do you test code that moves money?",
+      "action": "Give him your three layers, and the one test that caught a real bug.",
+      "spoken": [
+        "\"I test money code in ==three layers==: unit tests for the ledger math, integration tests against a real Postgres in Docker, and a ==reconciliation check in production==.",
+        "The integration layer is where the real bugs live. One test that ==replayed the same request twice in parallel== caught a race our unit tests never would.\""
+      ],
+      "anchors": ["Unit / integration / prod reconciliation", "Parallel replay test caught a race"]
+    },
+    {
+      "id": "int-story-incident",
+      "category": "story",
+      "tag": "Field story • incident",
+      "tile": "The duplicate-charge incident",
+      "title": "Story: the duplicate-charge incident",
+      "action": "Tell it in order — detect, contain, fix, prevent — and own your part in the cause.",
+      "spoken": [
+        "\"A client SDK retried on timeout, and our API ==charged 312 customers twice== over 40 minutes.",
+        "I was on call. I ==disabled retries at the gateway within 15 minutes==, then wrote the script that refunded every duplicate the same day.",
+        "The root cause was mine as much as anyone's: our endpoint ==wasn't idempotent==. I led the fix — idempotency keys on every write endpoint — and we haven't had a duplicate since.\""
+      ],
+      "anchors": ["312 double charges, 40 min", "Contained in 15 min, refunded same day", "Owned it → idempotency everywhere"]
+    },
+    {
+      "id": "int-leave",
+      "category": "story",
+      "tag": "Personal • honesty",
+      "tile": "Why are you leaving?",
+      "title": "Why are you leaving your current job?",
+      "action": "Keep it short and forward-looking: what you want more of.",
+      "spoken": [
+        "\"I've had a great run — the ledger and the latency work are things I'm proud of. The company is now ==shifting toward the consumer app==, and the backend roadmap is mostly maintenance.",
+        "I want to keep working where ==correctness at scale is the core problem==, and that's what Ledgerly is.\""
+      ],
+      "anchors": ["Proud of the work", "Company shifting to consumer", "Want correctness at scale"]
+    },
+    {
+      "id": "int-questions",
+      "category": "frame",
+      "kind": "questions",
+      "tag": "Frame • closing",
+      "tile": "3 questions for Omer",
+      "title": "3 questions for Omer",
+      "items": [
+        { "h3": "1. After the duplicate-payout postmortem", "spoken": ["\"What changed in how the team ==designs write endpoints== after the duplicate-payout incident?\""] },
+        { "h3": "2. On-call reality", "spoken": ["\"What does a ==typical on-call week== look like — how many pages, and how many are actionable?\""] },
+        { "h3": "3. Success in a year", "spoken": ["\"What would make this hire a ==clear success a year from now==?\""] }
+      ]
+    },
+    {
+      "id": "int-ready",
+      "category": "frame",
+      "kind": "ready",
+      "tag": "Frame • 13:55",
+      "tile": "Final readiness gate",
+      "title": "Final readiness gate (13:55)",
+      "intro": ["Tick all five. When they're all ticked, prep is done. Stop here."],
+      "items": [
+        { "strong": "I frame the role right:", "text": "correctness under load first, delivery speed second." },
+        { "strong": "I know who's across from me:", "text": "Omer Katz, EM, ex card-processing engineer — goes deep." },
+        { "strong": "My two deep-dives are ready:", "text": "the ledger migration and the p99 cut, each with one thing I'd change." },
+        { "strong": "I can drive the design question:", "text": "scale → API → data → architecture → failures → trade-offs." },
+        { "strong": "3 questions for Omer", "text": "are ready for the close." }
+      ]
+    }
+  ],
+  "terms": {
+    "Idempotency key": {
+      "simple": "A unique id the client sends with a request, so the server can recognize a retry and return the first result instead of acting twice.",
+      "analogy": "Like a receipt number: show the same receipt twice and the cashier won't charge you again.",
+      "relevance": "Their postmortem was a missing-idempotency bug. This is the center of the role."
+    },
+    "Outbox pattern": {
+      "simple": "Write the business change and the event to publish in the same database transaction; a separate relay publishes the event later.",
+      "analogy": "Like dropping a letter in your own outbox tray: it leaves only once it's safely written down.",
+      "relevance": "Shows you know how to avoid dual-write data loss between Postgres and Kafka."
+    },
+    "Exactly-once": {
+      "simple": "The claim that a message is processed exactly one time. In practice, systems do at-least-once delivery plus deduplication.",
+      "analogy": "Like a delivery that might ring twice — you just don't sign for the same package twice.",
+      "relevance": "Saying 'we design for at-least-once + dedupe' signals real production experience."
+    },
+    "p99 latency": {
+      "simple": "The response time that 99% of requests are faster than. It measures the slow tail, not the average.",
+      "analogy": "Like judging a bus line by its worst-but-normal day, not its average trip.",
+      "relevance": "Your 60% cut is a p99 story; say 'tail' explicitly."
+    },
+    "Isolation level": {
+      "simple": "How much concurrent database transactions can see of each other's uncommitted or recent changes.",
+      "analogy": "Like how thick the walls are between two people editing the same spreadsheet.",
+      "relevance": "Double-spend bugs often hide in the gap between Read Committed and Serializable."
+    },
+    "Consumer group": {
+      "simple": "A set of Kafka consumers sharing a topic's partitions. When membership changes, partitions are reassigned (a rebalance).",
+      "analogy": "Like cashiers splitting the checkout lines; when one leaves, lines get reshuffled.",
+      "relevance": "Rebalances cause redelivery — the exact trigger in their postmortem."
+    },
+    "Backpressure": {
+      "simple": "A way for a slow consumer to signal producers to slow down, instead of buffering until it crashes.",
+      "analogy": "Like a restaurant host saying 'twenty-minute wait' instead of seating everyone at once.",
+      "relevance": "Shows you think about the bank API being slower than your own services."
+    }
+  }
+}

@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+<title>Interview Prep</title>
+<style>
+  :root {
+    --bg-main: #0b0f19;
+    --bg-sidebar: #0f1523;
+    --bg-card: #131a29;
+    --bg-card-alt: #182134;
+    --bg-elevated: #1e293b;
+    --border-subtle: #263248;
+    --text-primary: #f1f5f9;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+
+    --cat-frame: #38bdf8;   --cat-frame-bg: rgba(56,189,248,.14);   --cat-frame-border: rgba(56,189,248,.5);   --anchor-frame: #7dd3fc;
+    --cat-classic: #10b981; --cat-classic-bg: rgba(16,185,129,.14); --cat-classic-border: rgba(16,185,129,.5); --anchor-classic: #34d399;
+  }
+
+  /* Categories: one line each. Everything below reads --c / --c-rgb / --c-anchor. */
+  .cat-frame    { --c: #38bdf8; --c-rgb: 56,189,248;  --c-anchor: #7dd3fc; }
+  .cat-core     { --c: #10b981; --c-rgb: 16,185,129;  --c-anchor: #34d399; }
+  .cat-deepdive { --c: #818cf8; --c-rgb: 129,140,248; --c-anchor: #a5b4fc; }
+  .cat-design   { --c: #fb7185; --c-rgb: 251,113,133; --c-anchor: #fda4af; }
+  .cat-story    { --c: #f59e0b; --c-rgb: 245,158,11;  --c-anchor: #fbbf24; }
+  .cat-ai       { --c: #c084fc; --c-rgb: 192,132,252; --c-anchor: #e9d5ff; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: rgba(56,189,248,.25); }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg-main); color: var(--text-primary);
+    line-height: 1.7; display: flex; min-height: 100vh; overflow-x: hidden;
+  }
+
+  button, .term-chip, summary, .check-item { cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  .tile-btn *, .nav-btn *, .expand-fs-btn *, .fs-action-btn * { pointer-events: none; }
+  button { font-family: inherit; }
+
+  .en { direction: ltr; unicode-bidi: isolate; display: inline; }
+  .fs-counter { direction: ltr; unicode-bidi: isolate; }
+  .en.nowrap { white-space: nowrap; }
+
+  .anchor { font-weight: 700; }
+  .anchor { color: var(--c-anchor, #7dd3fc); }
+
+  /* Sidebar */
+  .sidebar {
+    width: 280px; min-width: 280px; background: var(--bg-sidebar);
+    border-inline-end: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0;
+    overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 14px;
+  }
+  .brand-header { padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 12px; }
+  .brand-title { font-size: 1.05rem; font-weight: 700; }
+  .brand-sub { font-size: .82rem; color: var(--text-muted); margin-top: 3px; }
+  .nav-group-label { font-size: .76rem; font-weight: 700; color: var(--text-muted); margin: 8px 4px; }
+  .nav-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .nav-btn {
+    width: 100%; text-align: start; background: transparent; border: 1px solid transparent;
+    color: var(--text-secondary); padding: 11px 12px; border-radius: 9px; font-size: .9rem; line-height: 1.35;
+  }
+  .nav-btn.active { background: var(--bg-elevated); border-color: var(--cat-frame-border); color: #fff; font-weight: 600; }
+
+  /* Vault */
+  .vault-box { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+  .vault-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: .86rem; font-weight: 700; color: #fbbf24; }
+  .vault-count { background: rgba(251,191,36,.18); color: #fbbf24; padding: 2px 8px; border-radius: 999px; font-size: .76rem; }
+  .vault-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+  .vault-empty { font-size: .8rem; color: var(--text-muted); background: var(--bg-card); padding: 9px 10px; border-radius: 7px; }
+  .vault-item { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 10px; font-size: .82rem; }
+  .vault-item-top { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+  .vault-remove { background: none; border: none; color: var(--text-muted); font-size: 1rem; padding: 2px 6px; }
+  .vault-jumps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .vault-jump-btn { background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--cat-frame); font-size: .75rem; padding: 4px 8px; border-radius: 5px; text-align: start; }
+
+  /* Workspace */
+  .workspace { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+  .top-deck { background: #0e1422; border-bottom: 1px solid var(--border-subtle); padding: 14px 20px 16px; z-index: 20; }
+  .deck-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .deck-title { font-size: .95rem; font-weight: 700; }
+  .deck-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: .78rem; color: var(--text-secondary); }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .dot { background: var(--c); }
+
+  .deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 9px; }
+  .tile-btn { text-align: start; border-radius: 10px; padding: 11px 12px; min-height: 58px; display: flex; flex-direction: column; justify-content: center; gap: 3px; border: 1px solid transparent; }
+  .tile-tag { font-size: .7rem; font-weight: 700; opacity: .95; }
+  .tile-label { font-size: .88rem; font-weight: 600; color: #fff; line-height: 1.3; }
+  .tile-btn { background: rgba(var(--c-rgb),.14); border-color: rgba(var(--c-rgb),.5); }
+  .tile-btn .tile-tag { color: var(--c); }
+  .tile-btn.active { background: rgba(var(--c-rgb),.28); box-shadow: 0 0 0 2px var(--c); }
+
+  /* Fullscreen bar */
+  .fs-bar { display: none; background: #0e1422; border-bottom: 1px solid var(--border-subtle); padding: 14px 20px; position: sticky; top: 0; z-index: 30; justify-content: space-between; align-items: center; gap: 12px; }
+  .fs-nav-group { display: flex; align-items: center; gap: 12px; }
+  .fs-counter { color: var(--text-muted); font-size: .9rem; }
+  .fs-action-btn { background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: #fff; padding: 11px 18px; border-radius: 10px; font-size: 1rem; font-weight: 700; }
+  .fs-exit-btn { background: rgba(244,63,94,.18); border: 1px solid rgba(244,63,94,.5); color: #fda4af; }
+
+  /* Content */
+  .content-area { padding: 22px 26px 90px; max-width: 920px; width: 100%; margin: 0 auto; }
+  .topic-section { display: none; }
+  .topic-section.active { display: block; }
+  .section-top-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .section-badge { display: inline-block; font-size: .8rem; font-weight: 700; padding: 5px 12px; border-radius: 999px; }
+  .badge-verified { background: rgba(56,189,248,.15); color: #38bdf8; border: 1px solid rgba(56,189,248,.35); }
+  .badge-hypothesis { background: rgba(245,158,11,.15); color: #fbbf24; border: 1px solid rgba(245,158,11,.35); }
+  .badge-mixed { background: rgba(148,163,184,.15); color: #cbd5e1; border: 1px solid rgba(148,163,184,.35); }
+  .badge-cat { background: rgba(var(--c-rgb),.14); color: var(--c); border: 1px solid rgba(var(--c-rgb),.5); }
+
+  .expand-fs-btn { background: rgba(56,189,248,.18); border: 1px solid rgba(56,189,248,.55); color: #7dd3fc; padding: 10px 16px; border-radius: 10px; font-size: .92rem; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+
+  h1.topic-title { font-size: 1.55rem; font-weight: 700; color: #fff; margin-bottom: 16px; line-height: 1.35; }
+  .card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 20px 22px; margin-bottom: 16px; }
+  .card h3 { font-size: 1.05rem; color: #fff; margin-bottom: 10px; }
+  .card p { color: var(--text-secondary); margin-bottom: 12px; }
+  .card p:last-child { margin-bottom: 0; }
+  .card ul { padding-inline-start: 20px; color: var(--text-secondary); }
+  .card li { margin-bottom: 8px; }
+  .card strong { color: #fff; }
+
+  .action-line { display: flex; gap: 10px; align-items: flex-start; background: var(--bg-card-alt); border-radius: 10px; padding: 12px 16px; margin-bottom: 4px; font-weight: 600; color: #fff; font-size: 1rem; }
+  .action-line .action-icon { flex: none; }
+
+  .spoken-box { background: var(--bg-card-alt); border-inline-start: 4px solid var(--cat-frame); border-radius: 10px; padding: 18px 22px; margin: 14px 0; font-size: 1.08rem; color: #f8fafc; line-height: 1.85; }
+  .spoken-box p { color: #f8fafc; margin-bottom: 16px; }
+  .spoken-box p:last-child { margin-bottom: 0; }
+  .topic-section .spoken-box { border-inline-start-color: var(--c, var(--cat-frame)); }
+
+  .diagram-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 14px 0 16px; }
+  .diag-node { background: var(--bg-card-alt); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px; }
+  .diag-node-title { font-weight: 700; font-size: .94rem; color: #fff; margin-bottom: 6px; }
+  .diag-node-body { font-size: .88rem; color: var(--text-secondary); }
+  .diag-node[class*="cat-"] .diag-node-title { color: var(--c); }
+
+  /* System-design walkthrough */
+  .design-prompt { background: rgba(var(--c-rgb),.12); border: 1px solid rgba(var(--c-rgb),.45); border-radius: 10px; padding: 14px 18px; margin: 12px 0 6px; font-size: 1.08rem; color: #fff; font-weight: 600; }
+  .design-step { display: grid; grid-template-columns: 34px 1fr; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border-subtle); }
+  .design-prompt + .design-step { border-top: none; }
+  .step-num { width: 30px; height: 30px; border-radius: 50%; background: rgba(var(--c-rgb),.2); color: var(--c); display: flex; align-items: center; justify-content: center; font-weight: 700; }
+  .step-label { font-weight: 700; color: #fff; margin-bottom: 4px; }
+  .step-body p { color: var(--text-secondary); margin-bottom: 6px; }
+  .step-body p:last-child { margin-bottom: 0; }
+  body.fullscreen-mode .step-label { font-size: 1.2rem; }
+  body.fullscreen-mode .step-body p { font-size: 1.15rem; line-height: 1.75; color: #f1f5f9; }
+
+  details.disclosure { background: var(--bg-card-alt); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 12px 16px; margin-top: 12px; }
+  details.disclosure summary { font-weight: 600; font-size: .94rem; color: var(--cat-frame); padding: 4px 0; }
+  details.disclosure .disc-body { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); font-size: .96rem; color: var(--text-secondary); }
+  .disc-body p { margin-bottom: 8px; } .disc-body p:last-child { margin-bottom: 0; }
+  .anchor-list { list-style: none; padding: 0 !important; }
+  .anchor-list li { margin-bottom: 6px; }
+
+  code { direction: ltr; unicode-bidi: isolate; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: .88em; background: rgba(148,163,184,.15); border: 1px solid var(--border-subtle); border-radius: 5px; padding: 1px 6px; color: #e2e8f0; }
+  .term-chip { border-bottom: 1px dashed #38bdf8; color: #7dd3fc; padding: 2px 4px; border-radius: 4px; display: inline-block; }
+  .term-highlight { background: rgba(251,191,36,.45); color: #fff; }
+
+  .popover { position: fixed; z-index: 100; width: 320px; max-width: calc(100vw - 24px); background: #162033; border: 1px solid #38bdf8; border-radius: 12px; padding: 14px 16px; box-shadow: 0 14px 34px rgba(0,0,0,.65); display: none; }
+  .popover.visible { display: block; }
+  .pop-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
+  .pop-title { font-weight: 700; font-size: .98rem; color: #fff; }
+  .pop-close { background: none; border: none; color: var(--text-muted); font-size: 1.25rem; padding: 4px 8px; }
+  .pop-row { font-size: .86rem; color: var(--text-secondary); margin-bottom: 8px; }
+  .pop-row strong { color: #fff; }
+  .pin-btn { width: 100%; background: rgba(251,191,36,.18); border: 1px solid rgba(251,191,36,.5); color: #fbbf24; padding: 10px 12px; border-radius: 8px; font-size: .88rem; font-weight: 700; margin-top: 6px; }
+
+  .check-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; background: var(--bg-card-alt); border-radius: 8px; margin-bottom: 10px; }
+  .check-item input { margin-top: 4px; accent-color: var(--cat-classic); width: 20px; height: 20px; flex: none; }
+  .ready-done { display: none; margin-top: 14px; padding: 14px 16px; border-radius: 10px; background: var(--cat-classic-bg); border: 1px solid var(--cat-classic-border); color: #fff; font-weight: 700; }
+  .ready-done.visible { display: block; }
+
+  /* Emergency */
+  .sos-btn { position: fixed; bottom: 18px; inset-inline-end: 18px; z-index: 60; background: #1e293b; border: 1px solid rgba(56,189,248,.55); color: #7dd3fc; border-radius: 999px; padding: 12px 18px; font-size: .95rem; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .sos-overlay { position: fixed; inset: 0; z-index: 120; background: rgba(5,8,15,.88); display: none; align-items: center; justify-content: center; padding: 20px; }
+  .sos-overlay.visible { display: flex; }
+  .sos-card { background: var(--bg-card); border: 1px solid var(--cat-frame-border); border-radius: 16px; padding: 26px 28px; max-width: 620px; width: 100%; }
+  .sos-card h2 { font-size: 1.4rem; margin-bottom: 14px; color: #fff; }
+  .sos-card ol { padding-inline-start: 22px; font-size: 1.2rem; line-height: 1.8; color: #f8fafc; }
+  .sos-card li { margin-bottom: 8px; }
+  .sos-core { margin-top: 16px; padding: 14px 16px; background: var(--bg-card-alt); border-radius: 10px; font-size: 1.15rem; color: #fff; }
+  .sos-close { margin-top: 18px; width: 100%; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: #fff; padding: 12px; border-radius: 10px; font-size: 1rem; font-weight: 700; }
+
+  /* Fullscreen mode */
+  body.fullscreen-mode .sidebar, body.fullscreen-mode .top-deck, body.fullscreen-mode .expand-fs-btn { display: none !important; }
+  body.fullscreen-mode .fs-bar { display: flex; }
+  body.fullscreen-mode .content-area { max-width: 1020px; padding: 24px 30px 100px; }
+  body.fullscreen-mode h1.topic-title { font-size: 1.95rem; margin-bottom: 18px; }
+  body.fullscreen-mode .card { padding: 24px 28px; }
+  body.fullscreen-mode .card h3 { font-size: 1.2rem; }
+  body.fullscreen-mode .card > p, body.fullscreen-mode .action-line { font-size: 1.15rem; line-height: 1.8; }
+  body.fullscreen-mode .spoken-box { font-size: 1.38rem; line-height: 1.95; padding: 24px 28px; margin: 18px 0; }
+  body.fullscreen-mode .spoken-box p { margin-bottom: 24px; }
+  body.fullscreen-mode .spoken-box p:last-child { margin-bottom: 0; }
+
+  @media (max-width: 900px) {
+    body { flex-direction: column; }
+    .sidebar { width: 100%; min-width: 0; height: auto; position: static; border-inline-end: none; border-bottom: 1px solid var(--border-subtle); }
+    .content-area { padding: 18px 16px 90px; }
+    body.fullscreen-mode .content-area { padding: 20px 18px 90px; }
+    body.fullscreen-mode .spoken-box { font-size: 1.26rem; padding: 18px 20px; }
+  }
+</style>
+</head>
+<body>
+
+  <aside class="sidebar">
+    <div class="brand-header">
+      <div class="brand-title" id="brandTitle"></div>
+      <div class="brand-sub" id="brandSub"></div>
+    </div>
+    <div class="nav-group-label" id="bgGroupLabel"></div>
+    <ul class="nav-list" id="bgNav"></ul>
+    <div class="vault-box">
+      <div class="vault-header">
+        <span id="vaultLabel"></span>
+        <span class="vault-count" id="vaultCount">0</span>
+      </div>
+      <div class="vault-list" id="vaultList"></div>
+    </div>
+  </aside>
+
+  <main class="workspace">
+    <div class="fs-bar" id="fsBar">
+      <button type="button" class="fs-action-btn fs-exit-btn" id="exitFsBtn"></button>
+      <span class="fs-counter" id="fsCounter"></span>
+      <div class="fs-nav-group">
+        <button type="button" class="fs-action-btn" id="prevCardBtn"></button>
+        <button type="button" class="fs-action-btn" id="nextCardBtn"></button>
+      </div>
+    </div>
+
+    <header class="top-deck">
+      <div class="deck-header">
+        <div class="deck-title" id="deckTitle"></div>
+        <div class="deck-controls">
+          <div class="legend" id="legend"></div>
+          <button type="button" class="expand-fs-btn" id="topFsBtn"></button>
+        </div>
+      </div>
+      <div class="deck-grid" id="interviewDeck"></div>
+    </header>
+
+    <div class="content-area" id="contentArea"></div>
+  </main>
+
+  <button type="button" class="sos-btn" id="sosBtn"></button>
+  <div class="sos-overlay" id="sosOverlay">
+    <div class="sos-card">
+      <h2 id="sosTitle"></h2>
+      <ol id="sosSteps"></ol>
+      <div class="sos-core" id="sosCore"></div>
+      <button type="button" class="sos-close" id="sosClose"></button>
+    </div>
+  </div>
+
+  <div class="popover" id="termPopover">
+    <div class="pop-header">
+      <span class="pop-title" id="popTitle"></span>
+      <button type="button" class="pop-close" id="popClose">✕</button>
+    </div>
+    <div class="pop-row"><strong id="popSimpleLabel"></strong> <span id="popSimple"></span></div>
+    <div class="pop-row"><strong id="popAnalogyLabel"></strong> <span id="popAnalogy"></span></div>
+    <div class="pop-row"><strong id="popRelevanceLabel"></strong> <span id="popRelevance"></span></div>
+    <button type="button" class="pin-btn" id="popPinBtn"></button>
+  </div>
+
+<!-- PREP_DATA is injected by scripts/build.py. Do not edit by hand. -->
+<script id="prep-data" type="application/json">/*__PREP_DATA__*/</script>
+
+<script>
+(function () {
+  var PREP = JSON.parse(document.getElementById("prep-data").textContent);
+  var META = PREP.meta;
+  var RTL = META.dir === "rtl";
+  document.documentElement.setAttribute("dir", META.dir);
+  document.documentElement.setAttribute("lang", META.lang);
+  document.title = META.title;
+
+  var UI = {
+    he: {
+      bgGroup: "1. הכנה והבנה", vault: "📌 הכספת שלי", vaultEmpty: "גע במונח מסומן בטקסט כדי לראות פירוש פשוט ולנעוץ אותו לכאן.",
+      deckTitle: "⚡ הראיון עצמו — שליפה מהירה (גע בקובייה)", fsOpen: "⛶ מסך מלא לאייפד", fsOpenCard: "⛶ פתח במסך מלא",
+      fsExit: "✕ חזרה לכל הקוביות", prev: "→ הקודם", next: "הבא ←",
+      legend: { frame: "מסגרת ושאלות", core: "עוגן ליבה של התפקיד", deepdive: "צלילה לפרויקט", design: "תכנון מערכת", story: "סיפור מהשטח", ai: "שכבת AI" },
+      anchors: "עוגני זיכרון (לשליפה ב-5 שניות)", simple: "בשפה פשוטה:", analogy: "💡 אנלוגיה מהחיים:", relevance: "למה זה חשוב בראיון:",
+      pin: "📌 נעץ לכספת", sos: "🆘 נתקעתי", sosTitle: "המוח התרוקן? זה בסדר.", sosClose: "חזרתי",
+      readyDone: "ההכנה שלמה. סגור את הקובץ, שתה מים, ותיכנס לשיחה."
+    },
+    en: {
+      bgGroup: "1. Prep & Understanding", vault: "📌 My Vault", vaultEmpty: "Tap a highlighted term to see a plain explanation and pin it here.",
+      deckTitle: "⚡ The Interview — quick recall (tap a tile)", fsOpen: "⛶ iPad full screen", fsOpenCard: "⛶ Open full screen",
+      fsExit: "✕ Back to all tiles", prev: "← Previous", next: "Next →",
+      legend: { frame: "Frame & questions", core: "Core role anchor", deepdive: "Project deep-dive", design: "System design", story: "Field story", ai: "AI layer" },
+      anchors: "Recall anchors (5-second grab)", simple: "In plain words:", analogy: "💡 Everyday analogy:", relevance: "Why it matters here:",
+      pin: "📌 Pin to My Vault", sos: "🆘 Blank?", sosTitle: "Mind went blank? Fine.", sosClose: "I'm back",
+      readyDone: "Prep is complete. Close the file, drink water, walk in."
+    }
+  };
+  var T = UI[META.lang] || UI.en;
+  var CATS = ["frame", "core", "deepdive", "design", "story", "ai"];
+  var NS = "prep_" + META.id + "_";
+  var KEY_TOPIC = NS + "topic", KEY_VAULT = NS + "vault", KEY_CHECKS = NS + "checks";
+
+  function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
+
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  // Mini-markup: [[Term]] / [[Term|shown text]] → term chip, ==text== → anchor, **text** → bold, `code` → code
+  function md(s) {
+    var h = esc(s);
+    h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
+    h = h.replace(/==([^=]+)==/g, '<span class="anchor">$1</span>');
+    h = h.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, function (_, t, shown) { return '<span class="term-chip" data-term="' + t.trim() + '">' + shown + "</span>"; });
+    h = h.replace(/\[\[([^\]]+)\]\]/g, function (_, t) { return '<span class="term-chip" data-term="' + t.trim() + '">' + t + "</span>"; });
+    h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    return h;
+  }
+  function paras(list) { return (list || []).map(function (p) { return "<p>" + md(p) + "</p>"; }).join(""); }
+
+  function badge(b) {
+    if (!b) return "";
+    var cls = CATS.indexOf(b.type) >= 0 ? "badge-cat cat-" + b.type : "badge-" + b.type;
+    return '<span class="section-badge ' + esc(cls) + '">' + md(b.text) + "</span>";
+  }
+  function fsBtn() { return '<button type="button" class="expand-fs-btn js-enter-fs">' + T.fsOpenCard + "</button>"; }
+
+  function renderBlock(b) {
+    if (b.type === "diagram") {
+      return '<div class="diagram-grid">' + b.nodes.map(function (n) {
+        return '<div class="diag-node' + (n.color ? " cat-" + esc(n.color) : "") + '"><div class="diag-node-title">' + md(n.title) + '</div><div class="diag-node-body">' + md(n.body) + "</div></div>";
+      }).join("") + "</div>";
+    }
+    var html = '<div class="card">' + (b.h3 ? "<h3>" + md(b.h3) + "</h3>" : "") + paras(b.paragraphs);
+    if (b.bullets && b.bullets.length) html += "<ul>" + b.bullets.map(function (x) { return "<li>" + md(x) + "</li>"; }).join("") + "</ul>";
+    return html + "</div>";
+  }
+
+  function renderDisclosures(list) {
+    return (list || []).map(function (d) {
+      return '<details class="disclosure"><summary>' + md(d.summary) + '</summary><div class="disc-body">' + paras(d.body) + "</div></details>";
+    }).join("");
+  }
+
+  function renderInterview(c) {
+    var h = '<section class="topic-section cat-' + c.category + '" id="' + c.id + '">';
+    h += '<div class="section-top-row">' + badge(c.badge || { type: c.category, text: c.tag }) + fsBtn() + "</div>";
+    h += '<h1 class="topic-title">' + md(c.title) + "</h1>";
+    var kind = c.kind || "thought";
+    if (kind === "thought") {
+      h += '<div class="card">';
+      if (c.action) h += '<div class="action-line"><span class="action-icon">🎯</span><span>' + md(c.action) + "</span></div>";
+      h += '<div class="spoken-box">' + paras(c.spoken) + "</div>";
+      if (c.anchors && c.anchors.length) {
+        h += '<details class="disclosure"><summary>' + T.anchors + '</summary><div class="disc-body"><ul class="anchor-list">' +
+          c.anchors.map(function (a, i) { return "<li><strong>" + (i + 1) + ".</strong> " + md(a) + "</li>"; }).join("") + "</ul></div></details>";
+      }
+      h += renderDisclosures(c.extra) + "</div>";
+    } else if (kind === "design") {
+      h += '<div class="card">';
+      if (c.action) h += '<div class="action-line"><span class="action-icon">🎯</span><span>' + md(c.action) + "</span></div>";
+      h += '<div class="design-prompt">' + md(c.prompt) + "</div>";
+      (c.steps || []).forEach(function (st, i) {
+        h += '<div class="design-step"><div class="step-num">' + (i + 1) + '</div><div><div class="step-label">' + md(st.label) + '</div><div class="step-body">' + paras(st.body) + "</div></div></div>";
+      });
+      if (c.anchors && c.anchors.length) {
+        h += '<details class="disclosure"><summary>' + T.anchors + '</summary><div class="disc-body"><ul class="anchor-list">' +
+          c.anchors.map(function (a, i) { return "<li><strong>" + (i + 1) + ".</strong> " + md(a) + "</li>"; }).join("") + "</ul></div></details>";
+      }
+      h += renderDisclosures(c.extra) + "</div>";
+    } else if (kind === "questions") {
+      (c.items || []).forEach(function (q) {
+        h += '<div class="card"><h3>' + md(q.h3) + '</h3><div class="spoken-box">' + paras(q.spoken) + "</div>" + renderDisclosures(q.extra) + "</div>";
+      });
+    } else if (kind === "ready") {
+      h += '<div class="card">' + paras(c.intro);
+      (c.items || []).forEach(function (it, i) {
+        h += '<label class="check-item"><input type="checkbox" data-idx="' + i + '" /><span><strong>' + md(it.strong) + "</strong> " + md(it.text) + "</span></label>";
+      });
+      h += '<div class="ready-done" id="readyDone">' + md(c.done || T.readyDone) + "</div></div>";
+    }
+    return h + "</section>";
+  }
+
+  function renderBackground(s) {
+    var h = '<section class="topic-section" id="' + s.id + '"><div class="section-top-row">' + badge(s.badge) + "</div>";
+    h += '<h1 class="topic-title">' + md(s.title) + "</h1>";
+    (s.blocks || []).forEach(function (b) { h += renderBlock(b); });
+    return h + "</section>";
+  }
+
+  // ---------- Static chrome ----------
+  document.getElementById("brandTitle").innerHTML = md(META.brand);
+  document.getElementById("brandSub").innerHTML = md(META.sub);
+  document.getElementById("bgGroupLabel").textContent = META.bgGroupLabel || T.bgGroup;
+  document.getElementById("vaultLabel").textContent = T.vault;
+  document.getElementById("deckTitle").textContent = META.deckTitle || T.deckTitle;
+  document.getElementById("topFsBtn").textContent = T.fsOpen;
+  document.getElementById("exitFsBtn").textContent = T.fsExit;
+  document.getElementById("prevCardBtn").textContent = T.prev;
+  document.getElementById("nextCardBtn").textContent = T.next;
+  document.getElementById("popSimpleLabel").textContent = T.simple;
+  document.getElementById("popAnalogyLabel").textContent = T.analogy;
+  document.getElementById("popRelevanceLabel").textContent = T.relevance;
+  document.getElementById("popPinBtn").textContent = T.pin;
+  document.getElementById("sosBtn").textContent = T.sos;
+  document.getElementById("sosClose").textContent = T.sosClose;
+
+  var usedCats = {};
+  PREP.interview.forEach(function (c) { usedCats[c.category] = true; });
+  document.getElementById("legend").innerHTML = CATS.filter(function (k) { return usedCats[k]; }).map(function (k) {
+    return '<span class="legend-item"><span class="dot cat-' + k + '"></span>' + esc((META.legend && META.legend[k]) || T.legend[k]) + "</span>";
+  }).join("");
+
+  document.getElementById("bgNav").innerHTML = PREP.background.map(function (s) {
+    return '<li><button type="button" class="nav-btn" data-target="' + s.id + '">' + md(s.nav) + "</button></li>";
+  }).join("");
+
+  document.getElementById("interviewDeck").innerHTML = PREP.interview.map(function (c) {
+    return '<button type="button" class="tile-btn cat-' + c.category + '" data-target="' + c.id + '"><span class="tile-tag">' + md(c.tag) + '</span><span class="tile-label">' + md(c.tile) + "</span></button>";
+  }).join("");
+
+  document.getElementById("contentArea").innerHTML =
+    PREP.background.map(renderBackground).join("") + PREP.interview.map(renderInterview).join("");
+
+  // Emergency card
+  var sos = PREP.emergency || {};
+  document.getElementById("sosTitle").textContent = sos.title || T.sosTitle;
+  document.getElementById("sosSteps").innerHTML = (sos.steps || []).map(function (s) { return "<li>" + md(s) + "</li>"; }).join("");
+  document.getElementById("sosCore").innerHTML = md(sos.core || "");
+
+  // Isolate Latin runs inside RTL text so bidi never scrambles them
+  if (RTL) {
+    var latin = /[A-Za-z][A-Za-z0-9&+.#\/\-']*(?:[ ][A-Za-z0-9&+.#\/\-']+)*/g;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var nodes = [], n;
+    while ((n = walker.nextNode())) {
+      var p = n.parentNode;
+      if (!p || /^(SCRIPT|STYLE|CODE)$/.test(p.nodeName) || p.classList.contains("en")) continue;
+      if (/[A-Za-z]/.test(n.nodeValue)) nodes.push(n);
+    }
+    nodes.forEach(function (node) {
+      var text = node.nodeValue, frag = document.createDocumentFragment(), last = 0, m;
+      latin.lastIndex = 0;
+      while ((m = latin.exec(text))) {
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        var span = document.createElement("span"); span.className = m[0].length <= 28 ? "en nowrap" : "en"; span.textContent = m[0];
+        frag.appendChild(span); last = m.index + m[0].length;
+      }
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    });
+  }
+
+  // ---------- Behavior ----------
+  var sections = Array.prototype.slice.call(document.querySelectorAll(".topic-section"));
+  var navTriggers = Array.prototype.slice.call(document.querySelectorAll("[data-target]"));
+  var tiles = Array.prototype.slice.call(document.querySelectorAll("#interviewDeck .tile-btn"));
+  var popover = document.getElementById("termPopover");
+  var currentTerm = null;
+  var activeTopicId = PREP.interview[0].id;
+
+  function bindTap(el, handler) {
+    if (!el) return;
+    var lastTap = 0;
+    el.addEventListener("touchend", function (e) { lastTap = Date.now(); e.preventDefault(); handler(e); }, { passive: false });
+    el.addEventListener("click", function (e) { if (Date.now() - lastTap < 400) return; handler(e); });
+  }
+
+  function updateCounter() {
+    var idx = tiles.findIndex(function (t) { return t.getAttribute("data-target") === activeTopicId; });
+    document.getElementById("fsCounter").textContent = idx >= 0 ? (idx + 1) + " / " + tiles.length : "";
+  }
+
+  function activateTopic(id, highlightTerm) {
+    if (!document.getElementById(id)) return;
+    activeTopicId = id;
+    sections.forEach(function (s) { s.classList.toggle("active", s.id === id); });
+    navTriggers.forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-target") === id); });
+    store(KEY_TOPIC, id);
+    updateCounter();
+    window.scrollTo(0, 0);
+    if (highlightTerm) {
+      var chip = document.getElementById(id).querySelector('.term-chip[data-term="' + highlightTerm + '"]');
+      if (chip) {
+        chip.scrollIntoView({ block: "center" });
+        chip.classList.add("term-highlight");
+        setTimeout(function () { chip.classList.remove("term-highlight"); }, 1600);
+      }
+    }
+  }
+
+  navTriggers.forEach(function (btn) {
+    bindTap(btn, function () { popover.classList.remove("visible"); activateTopic(btn.getAttribute("data-target")); });
+  });
+
+  function enterFs() {
+    popover.classList.remove("visible");
+    var isInterview = tiles.some(function (t) { return t.getAttribute("data-target") === activeTopicId; });
+    if (!isInterview) activateTopic(PREP.interview[0].id);
+    document.body.classList.add("fullscreen-mode"); window.scrollTo(0, 0);
+  }
+  function exitFs() { popover.classList.remove("visible"); document.body.classList.remove("fullscreen-mode"); window.scrollTo(0, 0); }
+  Array.prototype.forEach.call(document.querySelectorAll(".js-enter-fs, #topFsBtn"), function (b) { bindTap(b, enterFs); });
+  bindTap(document.getElementById("exitFsBtn"), exitFs);
+
+  function step(dir) {
+    var idx = tiles.findIndex(function (t) { return t.getAttribute("data-target") === activeTopicId; });
+    if (idx < 0) idx = 0;
+    var next = (idx + dir + tiles.length) % tiles.length;
+    activateTopic(tiles[next].getAttribute("data-target"));
+  }
+  bindTap(document.getElementById("nextCardBtn"), function () { step(1); });
+  bindTap(document.getElementById("prevCardBtn"), function () { step(-1); });
+
+  // Term chips + popover
+  var TERMS = PREP.terms || {};
+  Array.prototype.forEach.call(document.querySelectorAll(".term-chip"), function (chip) {
+    bindTap(chip, function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      var term = chip.getAttribute("data-term"), d = TERMS[term];
+      if (!d) return;
+      currentTerm = term;
+      document.getElementById("popTitle").textContent = term;
+      document.getElementById("popSimple").textContent = d.simple;
+      document.getElementById("popAnalogy").textContent = d.analogy;
+      document.getElementById("popRelevance").textContent = d.relevance;
+      var r = chip.getBoundingClientRect();
+      popover.style.top = Math.min(window.innerHeight - 270, Math.max(12, r.bottom + 8)) + "px";
+      popover.style.left = Math.min(window.innerWidth - 335, Math.max(12, r.left - 120)) + "px";
+      popover.classList.add("visible");
+    });
+  });
+  bindTap(document.getElementById("popClose"), function () { popover.classList.remove("visible"); });
+
+  // Vault
+  function sourcesFor(term) {
+    return sections.filter(function (s) { return s.querySelector('.term-chip[data-term="' + term + '"]'); }).map(function (s) {
+      var t = s.querySelector(".topic-title"), txt = t ? t.textContent : s.id;
+      return { id: s.id, label: txt.length > 26 ? txt.slice(0, 26) + "…" : txt };
+    });
+  }
+  function renderVault() {
+    var vault = load(KEY_VAULT, []), list = document.getElementById("vaultList");
+    document.getElementById("vaultCount").textContent = vault.length;
+    if (!vault.length) { list.innerHTML = '<div class="vault-empty">' + esc(T.vaultEmpty) + "</div>"; return; }
+    list.innerHTML = "";
+    vault.forEach(function (term) {
+      var item = document.createElement("div"); item.className = "vault-item";
+      var top = document.createElement("div"); top.className = "vault-item-top";
+      var name = document.createElement("span"); name.textContent = term; top.appendChild(name);
+      var rm = document.createElement("button"); rm.type = "button"; rm.className = "vault-remove"; rm.textContent = "✕";
+      bindTap(rm, function () { store(KEY_VAULT, load(KEY_VAULT, []).filter(function (t) { return t !== term; })); renderVault(); });
+      top.appendChild(rm); item.appendChild(top);
+      var src = sourcesFor(term);
+      if (src.length) {
+        var jumps = document.createElement("div"); jumps.className = "vault-jumps";
+        src.forEach(function (s) {
+          var b = document.createElement("button"); b.type = "button"; b.className = "vault-jump-btn"; b.textContent = "↗ " + s.label;
+          bindTap(b, function () { exitFs(); activateTopic(s.id, term); });
+          jumps.appendChild(b);
+        });
+        item.appendChild(jumps);
+      }
+      list.appendChild(item);
+    });
+  }
+  bindTap(document.getElementById("popPinBtn"), function () {
+    if (!currentTerm) return;
+    var v = load(KEY_VAULT, []);
+    if (v.indexOf(currentTerm) === -1) { v.push(currentTerm); store(KEY_VAULT, v); renderVault(); }
+    popover.classList.remove("visible");
+  });
+
+  // Readiness gate
+  var checks = load(KEY_CHECKS, {});
+  var boxes = Array.prototype.slice.call(document.querySelectorAll(".check-item input"));
+  function updateReady() {
+    var done = document.getElementById("readyDone");
+    if (done) done.classList.toggle("visible", boxes.length > 0 && boxes.every(function (b) { return b.checked; }));
+  }
+  boxes.forEach(function (b) {
+    b.checked = !!checks[b.getAttribute("data-idx")];
+    b.addEventListener("change", function () { checks[b.getAttribute("data-idx")] = b.checked; store(KEY_CHECKS, checks); updateReady(); });
+  });
+  updateReady();
+
+  // Emergency overlay
+  var overlay = document.getElementById("sosOverlay");
+  bindTap(document.getElementById("sosBtn"), function () { popover.classList.remove("visible"); overlay.classList.add("visible"); });
+  bindTap(document.getElementById("sosClose"), function () { overlay.classList.remove("visible"); });
+
+  var saved = load(KEY_TOPIC, null);
+  activateTopic(saved && document.getElementById(saved) ? saved : activeTopicId);
+  renderVault();
+})();
+</script>
+</body>
+</html>

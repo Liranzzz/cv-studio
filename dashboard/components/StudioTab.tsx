@@ -5,6 +5,7 @@ import { CheckCircle2, ChevronUp, Download, ExternalLink, FileText, FlaskConical
 import { SPACE_NAMED_CV_RE, TRACKER_STATUSES, cvCheckNote, cvRoleLabel, isManualPlaceholder, type CompanyFolder, type TrackerStatus } from "@/lib/types";
 import { ManualAiPanel, manualDoneNote } from "./ManualAiPanel";
 import { Badge, Button, LinkButton, api, relativeTime } from "./ui";
+import { InterviewPrepButton } from "./InterviewPrepButton";
 import { DocPanel, ExtrasCheckboxes, NO_EXTRAS, type ExtraOptions } from "./DocPanel";
 
 /** `manual`: open the Manual (copy-paste) AI panel for this CV, e.g. after Approve & Generate without an API key. */
@@ -299,6 +300,11 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
                   <option key={st}>{st}</option>
                 ))}
               </select>
+              {/* Interview Prep is its own artifact, not a CV/PDF action: a separate, labeled group. */}
+              <div className="flex items-center gap-2 border-l border-slate-200 pl-3" role="group" aria-label="Interview Prep">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Interview</span>
+                <InterviewPrepButton folder={current.name} company={company} prepAt={current.prepAt} onChanged={onFoldersChanged} />
+              </div>
             </div>
           </div>
 

@@ -55,11 +55,11 @@ export function Button({
 }
 
 /** An <a> styled like a secondary Button (downloads, external links). */
-export function LinkButton({ className = "", ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+export function LinkButton({ className = "", size = "md", ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { size?: "md" | "sm" }) {
   return (
     <a
       {...props}
-      className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-3 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:bg-slate-50 ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-white ${size === "sm" ? "h-8 px-2.5 text-xs" : "h-9 px-3 text-sm"} font-medium text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:bg-slate-50 ${className}`}
     />
   );
 }

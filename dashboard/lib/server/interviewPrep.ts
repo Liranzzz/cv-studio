@@ -1,0 +1,195 @@
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { CV_DIR, listCompanyFolders, pinCooldownClock, safeFolder } from "./folders";
+import { findJobForFolder } from "./jobText";
+import { llmText } from "./llm";
+import { pythonBin } from "./python";
+import { MASTER_CV_PATH } from "./settings";
+import { candidateName, readUserConfig } from "./userConfig";
+
+/**
+ * Interview Prep workspace (bundled skill in ~/CV/interview_prep/): the AI writes ONE content JSON, and
+ * interview_prep/scripts/build.py validates it and injects it into the fixed template, giving <Company>/interview_prep.html.
+ * The candidate context is built from Master_CV.md, CLAUDE.md, user_config.json and the exact CV sent to this company.
+ */
+const SKILL_DIR = path.join(CV_DIR, "interview_prep");
+const BUILD_PY = path.join(SKILL_DIR, "scripts", "build.py");
+export const PREP_HTML = "interview_prep.html";
+export const PREP_JSON = "interview_prep.json";
+const run = promisify(execFile);
+
+const read = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+
+/** The tailored CV that went to this company: the most recently edited CV Markdown in its folder. */
+function sentCv(folder: string, dir: string): { file: string; text: string } | null {
+  const files = listCompanyFolders().find((f) => f.name === folder)?.cvFiles ?? [];
+  const latest = files
+    .map((file) => ({ file, mtime: fs.statSync(path.join(dir, file)).mtimeMs }))
+    .sort((a, b) => b.mtime - a.mtime)[0];
+  return latest ? { file: latest.file, text: read(path.join(dir, latest.file)) } : null;
+}
+
+/** Everything the prompt needs for one company folder. Throws a user-facing message when an essential input is missing. */
+function prepInputs(folder: string, companyOverride?: string) {
+  const dir = safeFolder(folder);
+  const job = findJobForFolder(folder);
+  if (!job?.jobText) throw new Error("No job description on file for this company. Add it with Edit JD 📄 in CV Studio first.");
+  const masterCv = read(MASTER_CV_PATH);
+  if (!masterCv.trim()) throw new Error("Master_CV.md is missing. Add it in Settings → Profile & Master CV first.");
+  const status = listCompanyFolders().find((f) => f.name === folder);
+  return {
+    dir,
+    // The JD file's "Company:" header is the most precise name; the UI's display name is only a fallback.
+    company: job.source === "folder" && job.company !== folder.replace(/_/g, " ") ? job.company : companyOverride?.trim() || job.company,
+    title: job.title ?? "the role in the job description",
+    jobText: job.jobText,
+    masterCv,
+    claudeMd: read(path.join(CV_DIR, "CLAUDE.md")),
+    cv: sentCv(folder, dir),
+    status: status?.status ?? "Applied",
+    appliedAt: status?.appliedAt ?? null,
+  };
+}
+
+/** The full generation prompt (also what Manual mode copies into a web chat). */
+export function interviewPrepPrompt(folder: string, companyOverride?: string): string {
+  const x = prepInputs(folder, companyOverride);
+  const cfg = readUserConfig();
+  const name = candidateName(cfg);
+  const skill = read(path.join(SKILL_DIR, "SKILL.md")).replace(/^---[\s\S]*?---\s*/, ""); // drop the YAML front matter
+  const disciplines = read(path.join(SKILL_DIR, "references", "disciplines.md"));
+  const example = read(path.join(SKILL_DIR, "assets", "example-backend.json"));
+  return `You build an interactive interview prep workspace for ${name}, as structured JSON. The skill instructions below define the schema, the structure and the content rules. Follow them exactly.
+
+How this run differs from the skill's workflow:
+- You cannot search the web or ask questions. Build everything from the material in this message, in one pass. Never stop to ask.
+- Company, product, stack and interviewer facts: only the job description below counts as verified. Anything else you know or infer about the company must be labeled as hypothesis (badge "hypothesis" or "mixed", 🔶), never presented as verified.
+- The round type and interviewer are unknown. Assume a hiring-manager round that also covers the recruiter screen, and build the interviewer section from the role title as a clearly labeled hypothesis. Keep the readiness-gate time generic.
+- Do not write files or run scripts: reply with the JSON only (the app runs build.py for you).
+
+Candidate facts are sacred:
+- Every number, company, product, technology, date and outcome about ${name} comes from the CV sent to this company or the master CV below, with its original qualifiers ("helped", "estimated", "one customer"). Never invent, round up, merge unrelated results, or upgrade ownership.
+- Align the stories and answers with the exact CV version sent to ${x.company} (the interviewer has it in front of them). Draw extra stories from the master CV only when they strengthen a card.
+- Follow the candidate's own rules and guardrails in CLAUDE.md (positioning, anti-overclaiming, domain translation). Ignore its job-scouting, file-naming and asset-generation workflow sections.
+- Gaps and objections: where the job asks for something the CVs don't show, add a card that handles it honestly (bridge to the closest real experience), never one that claims it.
+
+<skill_instructions>
+${skill}
+</skill_instructions>
+
+<disciplines_guide>
+${disciplines}
+</disciplines_guide>
+
+<quality_bar_example note="A fictional backend example. Match its depth, tone and structure; never copy its facts.">
+${example}
+</quality_bar_example>
+
+<candidate>
+Name: ${name}
+${cfg.linkedin_url ? `LinkedIn: ${cfg.linkedin_url}\n` : ""}${cfg.target_roles.length ? `Target roles: ${cfg.target_roles.join(", ")}\n` : ""}${cfg.tailoring.pillars.trim() ? `Positioning pillars:\n${cfg.tailoring.pillars.trim()}\n` : ""}</candidate>
+
+${x.claudeMd.trim() ? `<candidate_rules source="CLAUDE.md">\n${x.claudeMd.trim()}\n</candidate_rules>\n\n` : ""}<cv_sent_to_company${x.cv ? ` file="${x.cv.file}"` : ""}>
+${x.cv?.text.trim() || "(No tailored CV in this folder. Use the master CV.)"}
+</cv_sent_to_company>
+
+<master_cv note="The full knowledge bank of facts.">
+${x.masterCv.trim()}
+</master_cv>
+
+<interview>
+Company: ${x.company}
+Role: ${x.title}
+Application status: ${x.status}${x.appliedAt ? ` (applied ${x.appliedAt})` : ""}
+Round: unknown (see above)
+Interviewer: unknown (see above)
+</interview>
+
+<job_description>
+${x.jobText}
+</job_description>
+
+Language: if the job description is mainly in Hebrew, use lang "he" and dir "rtl"; otherwise "en" and "ltr".
+meta.id: a lowercase slug "<company>-<role>" using only a-z, 0-9 and "-".
+
+Reply with only the complete JSON object inside one block, and nothing else:
+<json>
+{ ...the prep content JSON... }
+</json>`;
+}
+
+/** Pull the JSON object out of an AI reply: <json> tags, a ``` fence, or the outermost {...}. */
+export function parsePrepJson(reply: string): unknown {
+  const tagged = reply.match(/<json>([\s\S]*?)(?:<\/json>|$)/i)?.[1];
+  const fenced = reply.match(/```(?:json)?\s*\n([\s\S]*?)```/i)?.[1];
+  let body = (tagged ?? fenced ?? reply).trim();
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("That reply has no JSON object. Copy the AI's whole answer (the part inside <json>…</json>) and paste it again.");
+  body = body.slice(start, end + 1);
+  try {
+    return JSON.parse(body);
+  } catch (e) {
+    throw new Error(`The JSON could not be read (${(e as Error).message}). Ask the AI to "reply with valid JSON only", then paste again.`);
+  }
+}
+
+export class PrepValidationError extends Error {
+  constructor(public problems: string[]) {
+    super(`The prep content has ${problems.length} problem(s): ${problems.join("; ")}`);
+  }
+}
+
+/**
+ * Validate + build with interview_prep/scripts/build.py (project Python), in a temp dir first so a failed build never
+ * replaces a working interview_prep.html. Then write <folder>/interview_prep.json + interview_prep.html.
+ */
+export async function buildPrep(folder: string, data: unknown): Promise<{ warnings: string[] }> {
+  const dir = safeFolder(folder);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cv-prep-"));
+  try {
+    const jsonPath = path.join(tmp, PREP_JSON);
+    const htmlPath = path.join(tmp, PREP_HTML);
+    fs.writeFileSync(jsonPath, JSON.stringify(data, null, 2));
+    let out = "";
+    try {
+      out = (await run(pythonBin(), ["-I", BUILD_PY, jsonPath, htmlPath], { timeout: 60_000, maxBuffer: 5e6 })).stdout;
+    } catch (e) {
+      const err = e as { stdout?: string; stderr?: string; message: string };
+      const problems = (err.stdout ?? "").split("\n").filter((l) => l.startsWith("ERROR")).map((l) => l.replace(/^ERROR\s*/, ""));
+      if (problems.length) throw new PrepValidationError(problems);
+      throw new Error(`build.py failed: ${(err.stderr || err.message).trim().split("\n").pop()}`);
+    }
+    pinCooldownClock(folder); // writing into the folder bumps its mtime, which dates pre-tracker applications
+    fs.copyFileSync(jsonPath, path.join(dir, PREP_JSON));
+    fs.copyFileSync(htmlPath, path.join(dir, PREP_HTML));
+    return { warnings: out.split("\n").filter((l) => l.startsWith("WARN")).map((l) => l.replace(/^WARN\s*/, "")) };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** Provider mode: generate, build, and on validation errors run ONE corrective pass with the exact problems. */
+export async function generatePrep(folder: string, companyOverride?: string) {
+  const prompt = interviewPrepPrompt(folder, companyOverride);
+  const first = await llmText({ prompt, maxTokens: 32000, effort: "high" });
+  try {
+    return await buildPrep(folder, parsePrepJson(first));
+  } catch (e) {
+    const problems = e instanceof PrepValidationError ? e.problems : [(e as Error).message];
+    const fix = await llmText({
+      prompt: `${prompt}\n\nYour previous reply (below) failed validation:\n${problems.map((p) => `- ${p}`).join("\n")}\n\n<previous_reply>\n${first}\n</previous_reply>\n\nReturn the corrected, complete JSON inside <json>...</json>. Fix exactly these problems and keep everything else.`,
+      maxTokens: 32000,
+      effort: "high",
+    });
+    return await buildPrep(folder, parsePrepJson(fix));
+  }
+}
+
+export function prepHtmlPath(folder: string): string | null {
+  const file = path.join(safeFolder(folder), PREP_HTML);
+  return fs.existsSync(file) ? file : null;
+}

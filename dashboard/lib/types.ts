@@ -91,6 +91,8 @@ export type CompanyFolder = {
   hasMd: boolean;
   hasPdf: boolean;
   hasNotes: boolean;
+  hasPrep: boolean; // <folder>/interview_prep.html exists (Interview Prep 🎯)
+  prepAt: string | null; // ISO time interview_prep.html was last generated
   cvFiles: string[]; // "{Full Name} CV <Role>.md" (and older-named) CV files, editable in CV Studio
   status: TrackerStatus | null; // null = no tracker entry (pre-tracker folder, treated as applied)
   appliedAt: string | null; // YYYY-MM-DD the cooldown counts from; null for drafts
