@@ -10,7 +10,13 @@ import { Badge, Button, api } from "./ui";
  * personal outreach note (Personal_Note.md, §7). Never generated unless asked; legacy .txt files are shown read-through.
  * `version` changes after a (re)generation elsewhere so the panel reloads.
  */
-export function DocPanel({ kind, folder, cvFile, version = 0 }: { kind: DocKind; folder: string; cvFile: string; version?: number }) {
+export function DocPanel({ kind, folder, cvFile, version = 0, onExistsChange }: {
+  kind: DocKind;
+  folder: string;
+  cvFile: string;
+  version?: number;
+  onExistsChange?: (exists: boolean) => void; // e.g. CV Studio's "generated" count badge
+}) {
   const meta = DOC_META[kind];
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -39,6 +45,9 @@ export function DocPanel({ kind, folder, cvFile, version = 0 }: { kind: DocKind;
   }, [folder, kind, version]);
 
   const exists = saved.length > 0;
+  useEffect(() => {
+    if (busy !== "load") onExistsChange?.(exists);
+  }, [exists, busy, onExistsChange]);
   const dirty = text !== saved;
   const stats = text ? docStats(kind, text) : null;
   const warnings = text ? docWarnings(kind, text) : [];
@@ -135,20 +144,22 @@ export function DocPanel({ kind, folder, cvFile, version = 0 }: { kind: DocKind;
 
 /** The two unchecked-by-default options shown next to Approve / Regenerate. */
 export type ExtraOptions = { coverLetter: boolean; outreachNote: boolean };
+const SHORT_LABEL: Record<DocKind, string> = { cover: "Cover Letter", note: "Outreach Note" };
 export const NO_EXTRAS: ExtraOptions = { coverLetter: false, outreachNote: false };
 
+/** `compact`: short labels without the "Generate" prefix, stacked (CV Studio's Actions menu). */
 export function ExtrasCheckboxes({ value, onChange, compact = false }: { value: ExtraOptions; onChange: (v: ExtraOptions) => void; compact?: boolean }) {
   const items: [keyof ExtraOptions, DocKind][] = [
     ["coverLetter", "cover"],
     ["outreachNote", "note"],
   ];
   return (
-    <div className={`flex flex-wrap items-center ${compact ? "gap-3" : "gap-4"} text-sm text-slate-600`}>
+    <div className={compact ? "flex flex-col gap-1 text-sm text-slate-700" : "flex flex-wrap items-center gap-4 text-sm text-slate-600"}>
       {!compact && <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">With the CV, also:</span>}
       {items.map(([key, kind]) => (
-        <label key={key} className="flex cursor-pointer items-center gap-1.5" title={DOC_META[kind].purpose}>
+        <label key={key} className={`flex cursor-pointer items-center gap-2 whitespace-nowrap ${compact ? "rounded-md px-2 py-1.5 hover:bg-slate-50" : ""}`} title={DOC_META[kind].purpose}>
           <input type="checkbox" checked={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.checked })} className="size-4 accent-sky-700" />
-          {DOC_META[kind].checkbox}
+          {compact ? SHORT_LABEL[kind] : DOC_META[kind].checkbox}
         </label>
       ))}
     </div>

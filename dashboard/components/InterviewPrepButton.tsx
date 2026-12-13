@@ -1,22 +1,81 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ClipboardCopy, Loader2, X } from "lucide-react";
+import { Check, ClipboardCopy, FolderOpen, Loader2, RefreshCw, X } from "lucide-react";
 import { Button, LinkButton, api } from "./ui";
 
 type Result = { ok?: boolean; manual?: boolean; prompt?: string; warnings?: string[] };
 
+const PREP_FILE = "interview_prep.html";
 const prepUrl = (folder: string) => `/api/cv/interview-prep?folder=${encodeURIComponent(folder)}`;
 
 /** "Dec 13, 16:52": when the prep file was generated. */
 const stamp = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /**
- * Interview Prep for one company folder (CV Studio's Interview group, Applied Radar "Interviewing" rows).
- * - Not generated yet: one button, "Generate Interview Prep 🎯" (AI provider, or the Manual copy-paste dialog).
- * - Already generated: "Open Interview Prep ↗" is a plain link (no AI call, never overwrites), plus a separate
- *   confirmed "Regenerate 🔄", and the file location + time (click to reveal it in Finder).
+ * Interview Prep state for one company folder, shared by the compact button (Applied Radar rows) and the full
+ * CV Studio workspace view. State is keyed by folder, so switching companies mid-build never shows the wrong state.
+ * - Not generated yet: generate (AI provider, or the Manual copy-paste dialog).
+ * - Already generated: open is a plain link (no AI call, never overwrites); regenerate asks for confirmation first.
  */
+export function useInterviewPrep({ folder, company, prepAt, onChanged }: { folder: string; company: string; prepAt: string | null; onChanged: () => void }) {
+  const [busy, setBusy] = useState<Record<string, true>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [manual, setManual] = useState<{ folder: string; company: string; prompt: string } | null>(null);
+  // Flips to "ready" the moment a build succeeds, before the folder list reloads.
+  const [built, setBuilt] = useState<Record<string, string>>({});
+  const builtAt = built[folder] ?? null;
+  const readyAt = builtAt && (!prepAt || builtAt > prepAt) ? builtAt : prepAt;
+
+  const done = (f: string) => {
+    setBuilt((b) => ({ ...b, [f]: new Date().toISOString() }));
+    onChanged();
+    // Opened after an await, so a strict popup blocker may stop it; the view has already switched to "Open" anyway.
+    window.open(prepUrl(f), "_blank", "noopener");
+  };
+
+  async function generate() {
+    if (readyAt && !confirm("Regenerate Interview Prep? This will overwrite the existing file.")) return;
+    const f = folder;
+    setBusy((b) => ({ ...b, [f]: true }));
+    setErrors(({ [f]: _, ...rest }) => rest);
+    try {
+      const res = await api<Result>("/api/cv/interview-prep", { method: "POST", json: { folderName: f, company } });
+      if (res.manual && res.prompt) setManual({ folder: f, company, prompt: res.prompt });
+      else done(f);
+    } catch (e) {
+      setErrors((x) => ({ ...x, [f]: (e as Error).message }));
+    } finally {
+      setBusy(({ [f]: _, ...rest }) => rest);
+    }
+  }
+
+  const dialog = manual && (
+    <ManualPrepDialog
+      folder={manual.folder}
+      company={manual.company}
+      prompt={manual.prompt}
+      onClose={() => setManual(null)}
+      onBuilt={() => {
+        setManual(null);
+        done(manual.folder);
+      }}
+    />
+  );
+
+  return {
+    url: prepUrl(folder),
+    filePath: `${folder}/${PREP_FILE}`,
+    readyAt,
+    busy: Boolean(busy[folder]),
+    error: errors[folder] ?? null,
+    generate,
+    reveal: () => api("/api/open", { method: "POST", json: { folder, file: PREP_FILE } }).catch(() => {}),
+    dialog,
+  };
+}
+
+/** Compact Interview Prep control (Applied Radar "Interviewing" rows). */
 export function InterviewPrepButton({ folder, company, prepAt, onChanged, size = "md", showFile = true }: {
   folder: string;
   company: string;
@@ -25,80 +84,120 @@ export function InterviewPrepButton({ folder, company, prepAt, onChanged, size =
   size?: "md" | "sm";
   showFile?: boolean; // the "<Company>/interview_prep.html · time" indicator (hidden in compact table rows)
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [manual, setManual] = useState<string | null>(null); // the prompt, while the copy-paste dialog is open
-  // Flips to "ready" the moment a build succeeds, before the folder list reloads.
-  const [builtAt, setBuiltAt] = useState<string | null>(null);
-  const readyAt = builtAt && (!prepAt || builtAt > prepAt) ? builtAt : prepAt;
-  const filePath = `${folder}/interview_prep.html`;
-
-  const done = () => {
-    setBuiltAt(new Date().toISOString());
-    onChanged();
-    // Opened after an await, so a strict popup blocker may stop it; the button has already switched to "Open" anyway.
-    window.open(prepUrl(folder), "_blank", "noopener");
-  };
-
-  async function generate() {
-    if (readyAt && !confirm("Regenerate Interview Prep? This will overwrite the existing file.")) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await api<Result>("/api/cv/interview-prep", { method: "POST", json: { folderName: folder, company } });
-      if (res.manual && res.prompt) setManual(res.prompt);
-      else done();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const prep = useInterviewPrep({ folder, company, prepAt, onChanged });
+  const { readyAt, busy } = prep;
 
   return (
     <>
       {readyAt ? (
         <span className="inline-flex items-center gap-1.5">
-          <LinkButton href={prepUrl(folder)} target="_blank" rel="noopener" size={size} title={`Open ${filePath} in a new tab (no AI call)`}>
+          <LinkButton href={prep.url} target="_blank" rel="noopener" size={size} title={`Open ${prep.filePath} in a new tab (no AI call)`}>
             Open Interview Prep ↗
           </LinkButton>
-          <Button variant="ghost" size="sm" onClick={generate} disabled={busy} aria-label="Regenerate Interview Prep" title="Regenerate Interview Prep (overwrites the existing file)">
+          <Button variant="ghost" size="sm" onClick={prep.generate} disabled={busy} aria-label="Regenerate Interview Prep" title="Regenerate Interview Prep (overwrites the existing file)">
             {busy ? <Loader2 className="size-4 animate-spin" /> : null} {busy ? "Regenerating…" : "Regenerate 🔄"}
           </Button>
           {showFile && (
             <button
               type="button"
-              onClick={() => api("/api/open", { method: "POST", json: { folder, file: "interview_prep.html" } }).catch(() => {})}
+              onClick={prep.reveal}
               className="whitespace-nowrap text-xs text-slate-400 hover:text-sky-700 hover:underline"
-              title={`${filePath}, generated ${new Date(readyAt).toLocaleString()}. Click to show it in Finder.`}
+              title={`${prep.filePath}, generated ${new Date(readyAt).toLocaleString()}. Click to show it in Finder.`}
             >
-              interview_prep.html · {stamp(readyAt)}
+              {PREP_FILE} · {stamp(readyAt)}
             </button>
           )}
         </span>
       ) : (
-        <Button size={size} onClick={generate} disabled={busy} title="Build a company-specific interview prep workspace from the CV you sent, your Master CV and the JD">
+        <Button size={size} onClick={prep.generate} disabled={busy} title="Build a company-specific interview prep workspace from the CV you sent, your Master CV and the JD">
           {busy ? <Loader2 className="size-4 animate-spin" /> : null} {busy ? "Building prep (1-3 min)…" : "Generate Interview Prep 🎯"}
         </Button>
       )}
-      {error && (
+      {prep.error && (
         <span className="max-w-md text-xs text-rose-700" role="alert">
-          {error}
+          {prep.error}
         </span>
       )}
-      {manual !== null && (
-        <ManualPrepDialog
-          folder={folder}
-          company={company}
-          prompt={manual}
-          onClose={() => setManual(null)}
-          onBuilt={() => {
-            setManual(null);
-            done();
-          }}
-        />
-      )}
+      {prep.dialog}
     </>
+  );
+}
+
+/** CV Studio's "🎯 Interview Prep" view: a launch card, a progress state, or the ready workspace card. */
+export function InterviewPrepView({ prep, company }: { prep: ReturnType<typeof useInterviewPrep>; company: string }) {
+  const { readyAt, busy } = prep;
+  return (
+    <div className="flex h-full items-start justify-center overflow-y-auto p-6">
+      <div className="w-full max-w-xl rounded-xl bg-white p-8 text-center ring-1 ring-slate-200">
+        {busy ? (
+          <div className="space-y-4" role="status" aria-live="polite">
+            <Loader2 className="mx-auto size-8 animate-spin text-indigo-600" />
+            <div>
+              <p className="text-base font-semibold text-slate-900">{readyAt ? "Rebuilding" : "Building"} your interview prep for {company}</p>
+              <p className="mt-1 text-sm text-slate-500">This usually takes 1 to 3 minutes. You can keep working in the other views; it opens in a new tab when ready.</p>
+            </div>
+            <div className="mx-auto h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full w-1/3 animate-pulse rounded-full bg-indigo-500" />
+            </div>
+          </div>
+        ) : readyAt ? (
+          <div className="space-y-5">
+            <div className="space-y-1">
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                <span className="size-2 rounded-full bg-emerald-500" /> Ready
+              </p>
+              <p className="text-lg font-semibold text-slate-900">Interview prep for {company}</p>
+              <p className="text-sm text-slate-500">Stories, likely questions and a readiness checklist, aligned with the CV you sent.</p>
+            </div>
+            <a
+              href={prep.url}
+              target="_blank"
+              rel="noopener"
+              title={`Open ${prep.filePath} in a new tab (no AI call)`}
+              className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+            >
+              Open Interactive Workspace ↗
+            </a>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
+              <span className="font-mono" title={new Date(readyAt).toLocaleString()}>
+                {prep.filePath} · {stamp(readyAt)}
+              </span>
+              <Button variant="ghost" size="sm" onClick={prep.reveal} title="Show the file in Finder">
+                <FolderOpen className="size-3.5" /> Reveal in Finder
+              </Button>
+              <Button variant="ghost" size="sm" onClick={prep.generate} aria-label="Regenerate Interview Prep" title="Regenerate Interview Prep (overwrites the existing file)">
+                <RefreshCw className="size-3.5" /> Regenerate
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-3xl" aria-hidden>
+              🎯
+            </p>
+            <div>
+              <p className="text-lg font-semibold text-slate-900">Prepare for your {company} interview</p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                Builds an interactive workspace from the CV you sent, your Master CV and the job description: stories, likely questions, gaps to address and a
+                readiness checklist. One AI request.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={prep.generate}
+              className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+            >
+              Generate Interview Prep 🎯
+            </button>
+          </div>
+        )}
+        {prep.error && (
+          <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-left text-sm text-rose-700" role="alert">
+            {prep.error}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 

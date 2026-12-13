@@ -1,17 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, ChevronUp, Download, ExternalLink, FileText, FlaskConical, FolderOpen, Loader2, RefreshCw, Save } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Download, FileText, FlaskConical, FolderOpen, Loader2, RefreshCw, Save } from "lucide-react";
 import { SPACE_NAMED_CV_RE, TRACKER_STATUSES, cvCheckNote, cvRoleLabel, isManualPlaceholder, type CompanyFolder, type TrackerStatus } from "@/lib/types";
 import { ManualAiPanel, manualDoneNote } from "./ManualAiPanel";
-import { Badge, Button, LinkButton, api, relativeTime } from "./ui";
-import { InterviewPrepButton } from "./InterviewPrepButton";
+import { Button, api, relativeTime } from "./ui";
+import { InterviewPrepView, useInterviewPrep } from "./InterviewPrepButton";
 import { DocPanel, ExtrasCheckboxes, NO_EXTRAS, type ExtraOptions } from "./DocPanel";
 
 /** `manual`: open the Manual (copy-paste) AI panel for this CV, e.g. after Approve & Generate without an API key. */
 export type Selection = { folder: string; cvFile: string; manual?: boolean } | null;
 
 const cvLabel = cvRoleLabel;
+
+/** The company workspace's three views (segmented control under the header). */
+type View = "cv" | "prep" | "docs";
 
 export function StudioTab({ folders, selection, onSelect, onStatusChange, onFoldersChanged, onLoadSample, sampleBusy = false }: {
   folders: CompanyFolder[];
@@ -61,6 +64,41 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
   const [jd, setJd] = useState<JdState | null>(null);
   const [jdBusy, setJdBusy] = useState<"load" | "save" | null>(null);
   const jdOpen = jd !== null && jd.folder === selection?.folder;
+
+  const [view, setView] = useState<View>("cv");
+  const [menuOpen, setMenuOpen] = useState(false); // "Actions ▾"
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [docExists, setDocExists] = useState<{ cover: boolean; note: boolean }>({ cover: false, note: false });
+  const onCoverExists = useCallback((e: boolean) => setDocExists((d) => (d.cover === e ? d : { ...d, cover: e })), []);
+  const onNoteExists = useCallback((e: boolean) => setDocExists((d) => (d.note === e ? d : { ...d, note: e })), []);
+  const prep = useInterviewPrep({
+    folder: current?.name ?? "",
+    company: current?.name.replace(/_/g, " ") ?? "",
+    prepAt: current?.prepAt ?? null,
+    onChanged: () => void onFoldersChanged(),
+  });
+
+  // Each company opens on its Tailored CV view; its doc counts reload with the panels.
+  useEffect(() => {
+    setView("cv");
+    setDocExists({ cover: false, note: false });
+    setMenuOpen(false);
+  }, [selection?.folder]);
+
+  // The Actions menu closes on an outside click or Escape.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   // Default to the newest Draft (or, with no drafts, the newest CV).
   useEffect(() => {
@@ -247,66 +285,168 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
     );
   }
 
+  const docCount = Number(docExists.cover) + Number(docExists.note);
+  const tabs: { id: View; label: string; badge: React.ReactNode }[] = [
+    { id: "cv", label: "📄 Tailored CV", badge: dirty ? <span className="size-1.5 rounded-full bg-amber-500" title="Unsaved edits" /> : null },
+    {
+      id: "prep",
+      label: "🎯 Interview Prep",
+      badge: prep.busy ? (
+        <Loader2 className="size-3.5 animate-spin text-indigo-500" aria-label="Building" />
+      ) : prep.readyAt ? (
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
+          <span className="size-1.5 rounded-full bg-emerald-500" /> Ready
+        </span>
+      ) : null,
+    },
+    {
+      id: "docs",
+      label: "✉️ Cover Letter & Outreach",
+      badge: docCount ? (
+        <span className="min-w-[1.25rem] rounded-full bg-slate-200 px-1.5 py-0.5 text-center text-[11px] font-semibold text-slate-700" title={`${docCount} generated`}>
+          {docCount}
+        </span>
+      ) : null,
+    },
+  ];
+
+  const statusPill = current &&
+    (isDraft ? (
+      <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700 ring-1 ring-inset ring-sky-200" title="Not applied yet, no cooldown">
+        Draft
+      </span>
+    ) : (
+      <span
+        className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200"
+        title={current.appliedAt ? `Applied ${current.appliedAt}` : undefined}
+      >
+        {current.status ?? "Applied"}
+        {current.appliedAt ? " · cooldown running" : ""}
+      </span>
+    ));
+
   return (
     <div className="flex h-[calc(100vh-9.5rem)] flex-col gap-3">
       {current && (
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white px-4 py-2.5 ring-1 ring-slate-200">
-            <h2 className="font-semibold text-slate-900">{company}</h2>
-            {isDraft ? (
-              <Badge tone="sky">📝 Draft · not applied, no cooldown</Badge>
-            ) : current.appliedAt ? (
-              <Badge tone="emerald">Applied {current.appliedAt} · cooldown running</Badge>
-            ) : null}
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Button variant="ghost" onClick={() => api("/api/open", { method: "POST", json: { folder: current.name } })} title="Open the company folder in Finder">
+        <div className="space-y-3">
+          <header className="flex items-center justify-between gap-4 rounded-xl bg-white px-4 py-3 ring-1 ring-slate-200">
+            <div className="flex min-w-0 items-center gap-3">
+              <Button variant="ghost" className="w-9 px-0" onClick={() => api("/api/open", { method: "POST", json: { folder: current.name } })} title="Open the company folder in Finder" aria-label="Open the company folder in Finder">
                 <FolderOpen className="size-4" />
               </Button>
+              <h2 className="truncate text-lg font-semibold text-slate-900" title={company}>
+                {company}
+              </h2>
+              {statusPill}
               {current.jobUrl && (
-                <LinkButton href={current.jobUrl} target="_blank" rel="noreferrer" onClick={promptAfter}>
-                  <ExternalLink className="size-4" /> Open Job Posting
-                </LinkButton>
+                <a href={current.jobUrl} target="_blank" rel="noreferrer" onClick={promptAfter} className="shrink-0 whitespace-nowrap text-sm font-medium text-sky-700 hover:text-sky-900 hover:underline">
+                  Open Job Posting ↗
+                </a>
               )}
-              {hasPdf && (
-                <LinkButton href={downloadUrl} onClick={promptAfter}>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <div className="flex items-center gap-2">
+                <select
+                  value={current.status ?? ""}
+                  onChange={(e) => {
+                    setAskFor(null);
+                    onStatusChange(current.name, e.target.value as TrackerStatus | "");
+                  }}
+                  className="h-9 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 outline-none focus:border-sky-400"
+                  aria-label="Application status"
+                >
+                  {current.status === null && <option value="">Applied (legacy)</option>}
+                  {TRACKER_STATUSES.map((st) => (
+                    <option key={st}>{st}</option>
+                  ))}
+                </select>
+                {isDraft && (
+                  <Button variant="success" onClick={markApplied}>
+                    <CheckCircle2 className="size-4" /> Mark as Applied ✅
+                  </Button>
+                )}
+              </div>
+
+              {hasPdf ? (
+                <a
+                  href={downloadUrl}
+                  onClick={promptAfter}
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+                >
                   <Download className="size-4" /> Download PDF
-                </LinkButton>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex h-9 shrink-0 cursor-not-allowed items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 text-sm font-semibold text-white opacity-40"
+                  title="No PDF yet. Click Save & Re-render PDF in the Tailored CV view first."
+                >
+                  <Download className="size-4" /> Download PDF
+                </button>
               )}
-              <Button onClick={() => (jdOpen ? setJd(null) : openJd())} disabled={jdBusy === "load"} title="View or edit this company's job_description.txt">
-                {jdBusy === "load" ? <Loader2 className="size-4 animate-spin" /> : jdOpen ? <ChevronUp className="size-4" /> : <FileText className="size-4" />}
-                Edit JD 📄
-              </Button>
-              <ExtrasCheckboxes compact value={extras} onChange={setExtras} />
-              <Button onClick={() => regenerate()} disabled={regen !== null || busy !== null} title="Re-run the AI tailoring with the current Master_CV.md, CLAUDE.md and style.css">
-                {regenerating ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                {regenerating ? "Regenerating with updated Master CV..." : "Regenerate CV 🔄"}
-              </Button>
-              {isDraft && (
-                <Button variant="primary" onClick={markApplied}>
-                  <CheckCircle2 className="size-4" /> Mark as Applied ✅
+
+              <div className="relative" ref={menuRef}>
+                <Button onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen}>
+                  {regenerating || jdBusy === "load" ? <Loader2 className="size-4 animate-spin" /> : null}
+                  Actions <ChevronDown className={`size-4 transition ${menuOpen ? "rotate-180" : ""}`} />
                 </Button>
-              )}
-              <select
-                value={current.status ?? ""}
-                onChange={(e) => {
-                  setAskFor(null);
-                  onStatusChange(current.name, e.target.value as TrackerStatus | "");
-                }}
-                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm outline-none focus:border-sky-400"
-                aria-label="Application status"
-              >
-                {current.status === null && <option value="">Applied (legacy)</option>}
-                {TRACKER_STATUSES.map((st) => (
-                  <option key={st}>{st}</option>
-                ))}
-              </select>
-              {/* Interview Prep is its own artifact, not a CV/PDF action: a separate, labeled group. */}
-              <div className="flex items-center gap-2 border-l border-slate-200 pl-3" role="group" aria-label="Interview Prep">
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Interview</span>
-                <InterviewPrepButton folder={current.name} company={company} prepAt={current.prepAt} onChanged={onFoldersChanged} />
+                {menuOpen && (
+                  <div role="menu" aria-label="Actions" className="absolute right-0 top-full z-30 mt-1.5 w-64 rounded-xl bg-white p-1.5 shadow-lg ring-1 ring-slate-200">
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (jdOpen) setJd(null);
+                        else openJd();
+                      }}
+                      disabled={jdBusy === "load"}
+                      className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      title="View or edit this company's job_description.txt"
+                    >
+                      <FileText className="size-4 text-slate-400" /> {jdOpen ? "Close JD Editor" : "Edit JD"}
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setView("cv");
+                        regenerate();
+                      }}
+                      disabled={regen !== null || busy !== null}
+                      className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      title="Re-run the AI tailoring with the current Master_CV.md, CLAUDE.md and style.css"
+                    >
+                      {regenerating ? <Loader2 className="size-4 animate-spin text-slate-400" /> : <RefreshCw className="size-4 text-slate-400" />}
+                      {regenerating ? "Regenerating…" : "Regenerate CV"}
+                    </button>
+                    <div className="mt-1.5 border-t border-slate-100 px-2 pb-1 pt-2">
+                      <p className="pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Also generate with the CV</p>
+                      <ExtrasCheckboxes compact value={extras} onChange={setExtras} />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
-          </div>
+          </header>
+
+          <nav className="inline-flex gap-1 rounded-lg bg-slate-100 p-1" role="tablist" aria-label="Company workspace">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={view === t.id}
+                onClick={() => setView(t.id)}
+                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                  view === t.id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {t.label}
+                {t.badge}
+              </button>
+            ))}
+          </nav>
 
           {jdOpen && (
             <div className="space-y-2 rounded-xl bg-white p-3 ring-1 ring-slate-200">
@@ -364,7 +504,7 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
         </div>
       )}
 
-    <div className="grid min-h-0 flex-1 grid-cols-[15rem_1fr_1fr] gap-4">
+    <div className="grid min-h-0 flex-1 grid-cols-[15rem_1fr] gap-4">
       <aside className="overflow-y-auto rounded-xl bg-white p-2 ring-1 ring-slate-200">
         <p className="px-2 pb-2 pt-1 text-xs font-semibold uppercase tracking-wide text-slate-400">📝 Drafts · awaiting submission ({draftCvs.length})</p>
         {draftCvs.length === 0 && (
@@ -389,6 +529,8 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
         )}
       </aside>
 
+      {/* All three views stay mounted (only hidden) so unsaved edits survive switching views. */}
+      <div className={`min-h-0 grid-cols-2 gap-4 ${view === "cv" || !current ? "grid" : "hidden"}`} role="tabpanel" aria-label="Tailored CV">
       <section className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
         {selection && busy !== "load" && (isManualPlaceholder(saved) || manualFor === `${selection.folder}/${selection.cvFile}`) && (
           <ManualAiPanel
@@ -405,12 +547,6 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
               setMessage({ tone: r.validation && !r.validation.ok ? "error" : "ok", text: manualDoneNote(r) });
             }}
           />
-        )}
-        {selection && (
-          <>
-            <DocPanel key={`note-${selection.folder}`} kind="note" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} />
-            <DocPanel key={`cover-${selection.folder}`} kind="cover" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} />
-          </>
         )}
 
         <div className="flex min-h-[18rem] flex-1 flex-col rounded-xl bg-white ring-1 ring-slate-200">
@@ -448,7 +584,28 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
           </div>
         )}
       </section>
+      </div>
+
+      {current && (
+        <div className={`min-h-0 rounded-xl bg-slate-50 ring-1 ring-slate-200 ${view === "prep" ? "block" : "hidden"}`} role="tabpanel" aria-label="Interview Prep">
+          <InterviewPrepView prep={prep} company={company} />
+        </div>
+      )}
+
+      {selection && (
+        <div className={`min-h-0 overflow-y-auto ${view === "docs" ? "block" : "hidden"}`} role="tabpanel" aria-label="Cover Letter & Outreach">
+          <div className="mx-auto max-w-3xl space-y-4 pb-4">
+            <p className="text-sm text-slate-500">
+              Optional documents for {company || "this company"}, written from the tailored CV and the job description. Generate either one on demand, edit, then copy it into the
+              application or message.
+            </p>
+            <DocPanel key={`cover-${selection.folder}`} kind="cover" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} onExistsChange={onCoverExists} />
+            <DocPanel key={`note-${selection.folder}`} kind="note" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} onExistsChange={onNoteExists} />
+          </div>
+        </div>
+      )}
     </div>
+    {prep.dialog}
     </div>
   );
 }
