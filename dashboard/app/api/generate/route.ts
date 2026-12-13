@@ -10,6 +10,8 @@ import { cvFileName, tailorCv } from "@/lib/server/tailor";
 import { aiMode } from "@/lib/server/llm";
 import { MANUAL_CV_PLACEHOLDER } from "@/lib/types";
 
+// Hosted (serverless) deployments: allow up to 5 minutes for a full tailoring. Local `next dev` has no route time limit.
+export const maxDuration = 300;
 
 /**
  * Approve a job: tailor Master_CV.md with Claude, save the .md and render the .pdf. Body: {id, coverLetter?, outreachNote?}.
@@ -63,6 +65,7 @@ export async function POST(req: Request) {
     track("cv_generated", { regenerate: false, has_cover_letter: extras.generated.includes("cover"), has_outreach_note: extras.generated.includes("note") });
     return Response.json({ ok: true, folder, cvFile, pages, validation, ...extras });
   } catch (e) {
+    console.error("[/api/generate]", e); // the full error (stack, API status) in the terminal running the dashboard
     return Response.json({ error: (e as Error).message }, { status: 500 });
   }
 }

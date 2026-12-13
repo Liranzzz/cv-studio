@@ -22,7 +22,8 @@ export const PROVIDERS = {
     label: "Anthropic Claude",
     keyEnv: "ANTHROPIC_API_KEY",
     keyUrl: "https://console.anthropic.com/settings/keys",
-    models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
+    // The first entry is the default model when AI_MODEL is empty.
+    models: ["claude-sonnet-4-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
   },
   openai: {
     label: "OpenAI",
@@ -92,6 +93,13 @@ export const providerOptions = () =>
   });
 
 // Models that accept the server-side refusal fallback ("fallbacks": "default").
+/** Per-request timeout for every API provider: generous, because a full CV tailoring can stream for minutes. */
+const LLM_TIMEOUT_MS = 600_000;
+
+// Models that take adaptive thinking. Sonnet / Opus 4.6 only think when it is requested explicitly; on the 5.x models it is
+// the default anyway. Older models (e.g. Haiku 4.5) would reject it, so a custom AI_MODEL outside this list gets none.
+const ADAPTIVE_THINKING_MODELS = /^claude-(sonnet-4-6|opus-4-[678]|opus-5|sonnet-5|haiku-5|fable-5|mythos-5)/;
+
 const FALLBACK_MODELS = /^claude-(opus-5-5|opus-5|sonnet-5-5|fable-5-1|fable-5-2)$/;
 
 type Env = Record<string, string | undefined>;
@@ -162,12 +170,14 @@ export type LlmRequest = {
 };
 
 async function anthropicText(req: LlmRequest, model: string, key: string): Promise<string> {
-  const client = new Anthropic(key ? { apiKey: key } : {});
+  // 10-minute request timeout (the SDK default, made explicit): long CV generations stream for several minutes.
+  const client = new Anthropic({ ...(key ? { apiKey: key } : {}), timeout: LLM_TIMEOUT_MS });
   // Streaming + finalMessage() keeps long generations clear of HTTP timeouts.
   const stream = client.beta.messages.stream({
     model,
     max_tokens: req.maxTokens ?? 64000,
     ...(FALLBACK_MODELS.test(model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+    ...(ADAPTIVE_THINKING_MODELS.test(model) ? { thinking: { type: "adaptive" as const } } : {}),
     output_config: {
       effort: req.effort ?? "high",
       ...(req.schema ? { format: { type: "json_schema" as const, schema: req.schema } } : {}),
@@ -176,7 +186,12 @@ async function anthropicText(req: LlmRequest, model: string, key: string): Promi
     messages: [{ role: "user", content: req.prompt }],
   });
   const message = await stream.finalMessage();
-  if (message.stop_reason === "refusal") throw new Error("The AI declined this request.");
+  if (message.stop_reason === "refusal") {
+    // Say which safety category declined and why (stop_details), so the cause is visible instead of a generic message.
+    const d = message.stop_details;
+    console.error("[llm] refusal", { model: message.model, category: d?.category ?? null, explanation: d?.explanation ?? null });
+    throw new Error(`The AI declined this request${d?.category ? ` (safety category: ${d.category})` : ""}${d?.explanation ? `: ${d.explanation}` : "."}`);
+  }
   if (message.stop_reason === "max_tokens") throw new Error("The AI reply was cut off (max_tokens). Try again.");
   return message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
 }
@@ -188,6 +203,7 @@ async function compatText(req: LlmRequest, r: Resolved): Promise<string> {
   if (!r.model) throw new Error("No model name set. Add one in Profile & Settings ⚙️ → AI Provider.");
   const native = r.provider === "openai";
   const client = new OpenAI({
+    timeout: LLM_TIMEOUT_MS,
     apiKey: r.key || "not-needed", // Ollama and some custom servers take no key, but the SDK requires a value
     ...(native ? {} : { baseURL: r.baseURL }),
     ...(r.provider === "openrouter" ? { defaultHeaders: { "X-Title": "CV Studio" } } : {}),

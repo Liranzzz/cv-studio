@@ -79,26 +79,23 @@ Voice and scanning:
 - Use plain ASCII Latin letters only (write "AI"): no lookalike Unicode characters or ligatures.
 - Output clean Markdown that renders well with pandoc.
 ${t.custom_instructions.trim() ? `\nAdditional instructions from ${name} (follow them unless they conflict with the factual rules above):\n<custom_instructions>\n${t.custom_instructions.trim()}\n</custom_instructions>\n` : ""}
-SILENT REASONING PASS (inside <analysis>; it is discarded and never shown in the CV). Keep it concise: terse notes, at most about 350 words. Work through these 4 steps before writing:
+BEFORE WRITING, work through these 4 steps privately. They guide your choices; never write them out:
 1. JD decomposition: extract (a) the actual product and user problems, (b) the expected ownership and seniority, (c) must-have vs nice-to-have skills, (d) the users, buyers and collaborators, (e) the expected technical and hands-on depth, (f) the business outcomes. Repeated buzzwords never outweigh the core ownership requirements.
 2. Central positioning: choose ONE coherent positioning that both the job and the master CV support, and let it drive the summary${achievements ? `, the "${achievements}" order (scope first)` : ""}, competency order and bullet order.
 3. Candidate bullet evaluation: score candidate achievements on (a) direct relevance to this job over broad similarity, (b) clarity of personal ownership, using the master CV's own verb ("led", "owned", "helped lead", "partnered", "contributed"; never upgrade it), (c) specificity of scope plus a documented outcome, (d) zero redundancy across bullets. Keep the winners.
-4. Anti-overclaiming audit, before writing <cv>: every claim is grounded in the master CV; every metric stays attached to its own initiative (never combine unrelated initiatives into false causality); customer savings stay separate from company revenue; estimates stay labeled as estimates; the job's vocabulary is used only where the master CV truly supports it (adjacent experience never becomes domain expertise: UX for a domain is not ownership of its infrastructure, AI-assisted prototypes are not production engineering, executing a company decision is not owning it; follow any domain guardrails in CLAUDE.md); ${name} reads clearly as a Product Manager with real technical depth; bold metrics are intact${forbidden.length ? " and none of the forbidden strings appear" : ""}.
+4. Anti-overclaiming audit, before writing the CV: every claim is grounded in the master CV; every metric stays attached to its own initiative (never combine unrelated initiatives into false causality); customer savings stay separate from company revenue; estimates stay labeled as estimates; the job's vocabulary is used only where the master CV truly supports it (adjacent experience never becomes domain expertise: UX for a domain is not ownership of its infrastructure, AI-assisted prototypes are not production engineering, executing a company decision is not owning it; follow any domain guardrails in CLAUDE.md); ${name} reads clearly as a Product Manager with real technical depth; bold metrics are intact${forbidden.length ? " and none of the forbidden strings appear" : ""}.
 
-Reply with exactly two blocks, in this order, and nothing else:
-<analysis>
-...the 4 steps, as terse notes...
-</analysis>
+Reply with the tailored CV Markdown inside one block and nothing else:
 <cv>
 ...the tailored CV Markdown...
 </cv>`;
 };
 
-/** The silent <analysis> reasoning block is never part of the CV (also handles an unclosed block before <cv>). */
+/** Safety net: a reply that still includes an <analysis> notes block never puts it in the CV (also handles an unclosed one). */
 const stripAnalysis = (text: string) =>
   text.replace(/<analysis>[\s\S]*?<\/analysis>/gi, "").replace(/<analysis>[\s\S]*?(?=<cv>|$)/gi, ""); // closed blocks first
 
-/** Safety net: strip anything internal the model might have left in. */
+/** Safety net: strip anything internal the model may have left in. */
 function cleanCv(md: string): string {
   return sanitizeCvText(md)
     .replace(/<!--[\s\S]*?-->/g, "")
@@ -140,7 +137,7 @@ function tailorPrompts(job: TailorJob) {
 /** Manual (copy-paste) mode: the same prompt as one message to paste into any AI chat (ChatGPT, Claude, Gemini…). */
 export function manualTailorPrompt(job: TailorJob): string {
   const { system, prompt } = tailorPrompts(job);
-  return `${system}\n\n=== THE JOB ===\n\n${prompt}\n\nRemember: reply with your brief <analysis>...</analysis> notes first, then the complete tailored CV Markdown inside <cv>...</cv>, and nothing else.`;
+  return `${system}\n\n=== THE JOB ===\n\n${prompt}\n\nRemember: reply with the complete tailored CV Markdown inside <cv>...</cv> and nothing else.`;
 }
 
 /** Manual mode: turn a pasted AI reply into the CV (with or without the <cv> tags) and run the same zero-token checks. */
@@ -174,7 +171,7 @@ ${check.violations.map((v) => `- ${v}`).join("\n")}
 ${first}
 </previous_cv>
 
-Return the corrected, complete CV. Fix exactly these problems and keep everything else as it was. Reply with the CV inside <cv>...</cv> (skip the <analysis> block for this correction).`;
+Return the corrected, complete CV. Fix exactly these problems and keep everything else as it was. Reply with the CV inside <cv>...</cv> and nothing else.`;
   try {
     const second = extractCv(await llmText({ system, prompt: repairPrompt, maxTokens: 64000, effort: "high" }));
     const recheck = validateTailoredCv(masterCv, second);
