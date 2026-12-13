@@ -76,6 +76,12 @@ Candidate facts are sacred:
 - Follow the candidate's own rules and guardrails in CLAUDE.md (positioning, anti-overclaiming, domain translation). Ignore its job-scouting, file-naming and asset-generation workflow sections.
 - Gaps and objections: where the job asks for something the CVs don't show, add a card that handles it honestly (bridge to the closest real experience), never one that claims it.
 
+Keep it crisp and scannable (it is read minutes before the interview, and the whole JSON must stay compact, roughly 4,000-7,000 tokens):
+- Every text field is 1-3 short sentences. No walls of text, no repeated context across cards.
+- STAR stories: one tight sentence each for situation, task, action and result, with the real number where the CV has one.
+- Question rationales, hints and prep notes: one or two sentences. Spoken answers: 2-4 short paragraphs at most.
+- Prefer fewer, sharper cards over many thin ones; stay inside the counts the skill sets.
+
 <skill_instructions>
 ${skill}
 </skill_instructions>
@@ -172,18 +178,22 @@ export async function buildPrep(folder: string, data: unknown): Promise<{ warnin
   }
 }
 
+// Output budget: the JSON itself is ~4-7k tokens, but on Anthropic models adaptive thinking shares max_tokens, and on this
+// long prompt it could use up 32k before the JSON finished ("max tokens reached"). 64k (as for CV tailoring) leaves ample
+// room; OpenAI-compatible providers clamp it to their own cap in llm.ts. Medium effort keeps thinking proportionate.
+const PREP_LLM = { maxTokens: 64000, effort: "medium" } as const;
+
 /** Provider mode: generate, build, and on validation errors run ONE corrective pass with the exact problems. */
 export async function generatePrep(folder: string, companyOverride?: string) {
   const prompt = interviewPrepPrompt(folder, companyOverride);
-  const first = await llmText({ prompt, maxTokens: 32000, effort: "high" });
+  const first = await llmText({ prompt, ...PREP_LLM });
   try {
     return await buildPrep(folder, parsePrepJson(first));
   } catch (e) {
     const problems = e instanceof PrepValidationError ? e.problems : [(e as Error).message];
     const fix = await llmText({
       prompt: `${prompt}\n\nYour previous reply (below) failed validation:\n${problems.map((p) => `- ${p}`).join("\n")}\n\n<previous_reply>\n${first}\n</previous_reply>\n\nReturn the corrected, complete JSON inside <json>...</json>. Fix exactly these problems and keep everything else.`,
-      maxTokens: 32000,
-      effort: "high",
+      ...PREP_LLM,
     });
     return await buildPrep(folder, parsePrepJson(fix));
   }
