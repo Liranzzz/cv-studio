@@ -23,7 +23,7 @@ export const PROVIDERS = {
     keyEnv: "ANTHROPIC_API_KEY",
     keyUrl: "https://console.anthropic.com/settings/keys",
     // The first entry is the default model when AI_MODEL is empty.
-    models: ["claude-sonnet-4-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
+    models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-4-6"],
   },
   openai: {
     label: "OpenAI",
