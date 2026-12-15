@@ -4,7 +4,7 @@ import { aiMode } from "@/lib/server/llm";
 
 /**
  * Interview Prep workspace for one company folder.
- * GET  ?folder=<name>                      -> the built <folder>/interview_prep.html, to open in a new browser tab
+ * GET  ?folder=<name>[&download=1]         -> the built <folder>/interview_prep.html, to open in a new browser tab (or save)
  * POST {folderName, company?}              -> generates it with the configured AI provider; in Manual mode returns {manual, prompt}
  * POST {folderName, company?, manualJson}  -> builds it from the JSON pasted back from any AI chat (no AI call)
  */
@@ -16,7 +16,8 @@ const PAGE_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
 
 export async function GET(req: Request) {
-  const folder = new URL(req.url).searchParams.get("folder") ?? "";
+  const params = new URL(req.url).searchParams;
+  const folder = params.get("folder") ?? "";
   try {
     const file = prepHtmlPath(folder);
     if (!file) return new Response("No interview prep for this company yet. Generate it from CV Studio or Applied Radar.", { status: 404 });
@@ -27,6 +28,8 @@ export async function GET(req: Request) {
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
         "Cache-Control": "no-store",
+        // ?download=1: save the file (InterviewHUD fallback when CV Studio is hosted rather than on this Mac).
+        ...(params.get("download") ? { "Content-Disposition": `attachment; filename="${folder.replace(/[^\w.-]+/g, "_")}_interview_prep.html"` } : {}),
       },
     });
   } catch (e) {

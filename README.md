@@ -19,6 +19,7 @@ The dashboard is organized into **4 tabs**:
 * **Fact-Locked Tailoring:** Adapts your resume to a specific job description using **only** the roles, dates, and metrics in your `Master_CV.md` — never inventing experience.
 * **Clean ATS PDFs:** Exports crisp, reverse-chronological PDFs with 1-2 bolded quantified achievements per bullet.
 * **Optional Extras (Off by Default):** Check a box only when you want to generate a formal **Cover Letter** or a short 3-4 sentence **Personal Outreach Note** (for LinkedIn DM / recruiter email).
+* **Interview Prep:** One click builds `<Company>/interview_prep.html`, an offline interactive workspace (stories, likely questions, gaps, readiness checklist) aligned with the exact CV you sent. Mac users can also send it to the **InterviewHUD** companion (see below).
 
 ### 3. Applied Radar (Pipeline & Cooldown Tracker)
 * **Draft vs. Applied Protection:** Generating a CV saves a **Draft** first so you never accidentally lock yourself out of a company before submitting. Once you mark a role **Applied**, a **180-day cooldown** prevents duplicate applications.
@@ -72,6 +73,18 @@ Connecting your email is **completely optional** — all job board scrapers work
 * **`Edit JD` & `Regenerate CV`:** Lets you paste or fix a job description (e.g., from behind a login wall) and re-generate your CV without losing your application history.
 * **`Load Sample Job (Sandbox)`:** Creates a fictional sample job (`Sandbox_Northwind_Labs/`) so you can test CV tailoring safely and delete it afterward.
 * **`Sync Gmail`:** Runs a two-stage check (free local keyword filter first, AI classification only on matched recruiter emails) and updates statuses in Applied Radar.
+
+### InterviewHUD Companion (macOS only)
+
+**InterviewHUD** is a separate, optional macOS menu-bar app: a discreet floating teleprompter that sits under the MacBook notch during Zoom / Meet / Teams calls. It is **completely hidden from screen sharing, screenshots and recordings**, and shows only your memory anchors in real time.
+
+* **`Open in InterviewHUD (Mac)`** (CV Studio → company → 🎯 Interview Prep, once the prep is ready) hands the prep page to the app through a deep link:
+  `interviewhud://open?path=<URL-encoded absolute path to interview_prep.html>`
+  InterviewHUD loads the file immediately and switches to Pill Mode, ready for the call (`⌥ Space` expands it). The browser may ask once whether to allow opening InterviewHUD.
+* **Same file, no conversion:** `interview_prep.html` already embeds `<script id="prep-data" type="application/json">` (`meta`, `emergency`, `interview`, `terms`), the format InterviewHUD reads. The page looks the same in a browser.
+* **Requirements:** macOS 14+ with `InterviewHUD.app` installed in `/Applications` (build it with `./build.sh` in the InterviewHUD project). Without it, nothing opens; load the file from the HUD's 📁 button instead (CV Studio shows the path).
+* **Windows, Linux and web users:** the button is disabled. Keep using **Open Interactive Workspace ↗**, the standalone HTML prep page, which works in any browser.
+* **Hosted CV Studio:** if CV Studio runs online rather than on your Mac, it can't reach your disk, so the button downloads the prep file instead; drag it onto the HUD.
 
 ---
 

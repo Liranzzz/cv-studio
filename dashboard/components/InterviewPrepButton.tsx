@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Check, ClipboardCopy, FolderOpen, Loader2, RefreshCw, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, ClipboardCopy, FolderOpen, Info, Loader2, MonitorSmartphone, RefreshCw, X } from "lucide-react";
 import { Button, LinkButton, api } from "./ui";
 
 type Result = { ok?: boolean; manual?: boolean; prompt?: string; warnings?: string[] };
@@ -64,6 +64,7 @@ export function useInterviewPrep({ folder, company, prepAt, onChanged }: { folde
   );
 
   return {
+    folder,
     url: prepUrl(folder),
     filePath: `${folder}/${PREP_FILE}`,
     readyAt,
@@ -149,15 +150,18 @@ export function InterviewPrepView({ prep, company }: { prep: ReturnType<typeof u
               <p className="text-lg font-semibold text-slate-900">Interview prep for {company}</p>
               <p className="text-sm text-slate-500">Stories, likely questions and a readiness checklist, aligned with the CV you sent.</p>
             </div>
-            <a
-              href={prep.url}
-              target="_blank"
-              rel="noopener"
-              title={`Open ${prep.filePath} in a new tab (no AI call)`}
-              className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
-            >
-              Open Interactive Workspace ↗
-            </a>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <a
+                href={prep.url}
+                target="_blank"
+                rel="noopener"
+                title={`Open ${prep.filePath} in a new tab (no AI call)`}
+                className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+              >
+                Open Interactive Workspace ↗
+              </a>
+              <HudButton folder={prep.folder} />
+            </div>
             <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
               <span className="font-mono" title={new Date(readyAt).toLocaleString()}>
                 {prep.filePath} · {stamp(readyAt)}
@@ -198,6 +202,66 @@ export function InterviewPrepView({ prep, company }: { prep: ReturnType<typeof u
         )}
       </div>
     </div>
+  );
+}
+
+/** InterviewHUD's explanation, shown under the button and as its tooltip. */
+const HUD_ABOUT =
+  "InterviewHUD is a discreet floating teleprompter for Zoom / Meet interviews: it is completely hidden from screen sharing and shows only your memory anchors, live.";
+const HUD_REQUIRES = "Mac (macOS) only. Requires the InterviewHUD.app companion installed on this Mac.";
+
+const isMac = () => typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints < 2; // not iPad
+
+/**
+ * "Open in InterviewHUD (Mac)": hands this company's prep page to the InterviewHUD menu-bar app through its
+ * interviewhud://open?path=… link. CV Studio hosted remotely (no access to this Mac's disk): downloads the file instead.
+ */
+function HudButton({ folder }: { folder: string }) {
+  const [note, setNote] = useState<{ text: string; path?: string } | null>(null);
+  const [mac, setMac] = useState(true);
+  useEffect(() => setMac(isMac()), []);
+
+  async function openInHud() {
+    setNote(null);
+    try {
+      const r = await api<{ local: boolean; path?: string; link?: string }>(`/api/cv/interview-prep/hud?folder=${encodeURIComponent(folder)}`);
+      if (r.local && r.link) {
+        window.location.href = r.link; // the browser may ask once to allow opening InterviewHUD
+        setNote({ text: "Sent to InterviewHUD. It loads the prep in Pill Mode (⌥Space expands). Nothing happened? Install InterviewHUD.app in Applications, or load this file from its 📁 button:", path: r.path });
+      } else {
+        window.location.href = `${prepUrl(folder)}&download=1`;
+        setNote({ text: "CV Studio is running online, so it can't reach your Mac's disk. The prep file is downloading: drag it onto the HUD, or load it from the HUD's 📁 button." });
+      }
+    } catch (e) {
+      setNote({ text: (e as Error).message });
+    }
+  }
+
+  return (
+    <>
+      <Button onClick={openInHud} disabled={!mac} className="h-10" title={`${HUD_ABOUT} ${mac ? HUD_REQUIRES : "Not available on this device: InterviewHUD runs on macOS only."}`}>
+        <MonitorSmartphone className="size-4" /> Open in InterviewHUD (Mac)
+      </Button>
+      <p className="basis-full text-xs leading-relaxed text-slate-500">
+        <Info className="mr-1 inline size-3.5 -translate-y-px text-slate-400" />
+        {HUD_ABOUT} <span className="font-medium text-slate-600">{HUD_REQUIRES}</span> On Windows or the web, use the interactive workspace instead.
+      </p>
+      {note && (
+        <p className="basis-full rounded-lg bg-slate-50 px-3 py-2 text-left text-xs text-slate-600 ring-1 ring-slate-200" role="status">
+          {note.text}
+          {note.path && (
+            <button
+              type="button"
+              onClick={() => navigator.clipboard.writeText(note.path!)}
+              className="mt-1 block max-w-full truncate font-mono text-[11px] text-sky-700 hover:underline"
+              title="Copy the path"
+            >
+              {note.path} 📋
+            </button>
+          )}
+        </p>
+      )}
+    </>
   );
 }
 
