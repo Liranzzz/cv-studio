@@ -31,7 +31,7 @@ const RECORDER = { base: "http://127.0.0.1:48921", deepLink: "cvstudio-recorder:
 /** Where to get the recorder: Windows installers from this repo's Releases, the macOS app from its own repo. */
 const RECORDER_DOWNLOADS = {
   windows: { href: "https://github.com/Liranzzz/cv-studio/releases/latest", primary: "Download Recorder for Windows (.exe / .msi)", secondary: "Windows installer" },
-  mac: { href: "https://github.com/Liranzzz/cv-studio-recorder", primary: "Get Recorder for macOS", secondary: "macOS version" },
+  mac: { href: "https://github.com/Liranzzz/cv-studio-recorder/releases/latest", primary: "Get Recorder for macOS", secondary: "macOS version" },
 };
 
 /** Client-side only (the offline prompt renders after the health check, never on the server). */
