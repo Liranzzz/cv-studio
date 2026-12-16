@@ -113,17 +113,26 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced, onFo
               const lockedRow = isLocked(f);
               const remaining = Math.max(0, COOLDOWN_DAYS - days);
               const pct = Math.min(100, (days / COOLDOWN_DAYS) * 100);
+              // The whole row opens the job in CV Studio (all lifecycle tabs); inline controls stop propagation.
+              const open = f.cvFiles[0] ? () => onOpenEditor(f.name, f.cvFiles[0]) : null;
               return (
                 <Fragment key={f.name}>
-                <tr className="hover:bg-slate-50/60">
+                <tr
+                  className={open ? "group cursor-pointer transition-colors hover:bg-sky-50/70 focus-visible:bg-sky-50/70 focus-visible:outline-none" : ""}
+                  onClick={open ?? undefined}
+                  onKeyDown={open ? (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } } : undefined}
+                  tabIndex={open ? 0 : undefined}
+                  title={open ? `Open ${f.name.replace(/_/g, " ")} in CV Studio` : undefined}
+                >
                   <td className="px-4 py-2.5">
-                    {f.cvFiles[0] ? (
-                      <button onClick={() => onOpenEditor(f.name, f.cvFiles[0])} className="font-medium text-slate-900 hover:text-sky-700 hover:underline" title="Open the CV in CV Studio">
-                        {f.name.replace(/_/g, " ")}
-                      </button>
-                    ) : (
-                      <span className="font-medium text-slate-900">{f.name.replace(/_/g, " ")}</span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <span className={`font-medium text-slate-900 ${open ? "group-hover:text-sky-700" : ""}`}>{f.name.replace(/_/g, " ")}</span>
+                      {open && (
+                        <span className="text-xs font-medium text-sky-600 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden>
+                          Open →
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-2.5 tabular-nums text-slate-600" title={f.status === null ? "No tracker entry: dated from the folder" : undefined}>
                     {f.appliedAt ?? "—"}
@@ -149,7 +158,8 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced, onFo
                     </div>
                   </td>
                   <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2">
+                    {/* Status, Interview Prep and email controls keep working without opening the job. */}
+                    <div className="flex w-fit items-center gap-2 cursor-auto" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                       <select
                         value={f.status ?? ""}
                         onChange={(e) => onStatusChange(f.name, e.target.value as TrackerStatus | "")}
