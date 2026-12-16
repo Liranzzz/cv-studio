@@ -28,6 +28,15 @@ import { LOCAL_MODELS, rolesFor, shortModel, useReviewJobs, useReviewVisibility,
  */
 const RECORDER = { base: "http://127.0.0.1:48921", deepLink: "cvstudio-recorder://start", pingMs: 400 };
 
+/** Where to get the recorder: Windows installers from this repo's Releases, the macOS app from its own repo. */
+const RECORDER_DOWNLOADS = {
+  windows: { href: "https://github.com/Liranzzz/cv-studio/releases/latest", primary: "Download Recorder for Windows (.exe / .msi)", secondary: "Windows installer" },
+  mac: { href: "https://github.com/Liranzzz/cv-studio-recorder", primary: "Get Recorder for macOS", secondary: "macOS version" },
+};
+
+/** Client-side only (the offline prompt renders after the health check, never on the server). */
+const isWindows = () => /win/i.test(navigator.platform) || /windows/i.test(navigator.userAgent);
+
 /**
  * The recorder runs on another port and doesn't need to send CORS headers: "no-cors" requests only tell us whether it
  * answered (a refused connection rejects), which is all the health check needs, and a text/plain POST reaches it.
@@ -62,6 +71,8 @@ function RecorderPanel({ folder, company }: { folder: string; company: string })
     }
   };
   const deepLink = `${RECORDER.deepLink}?${new URLSearchParams({ company, jobId: folder })}`;
+  const onWindows = (state === "offline" || state === "error") && isWindows();
+  const [primary, other] = onWindows ? [RECORDER_DOWNLOADS.windows, RECORDER_DOWNLOADS.mac] : [RECORDER_DOWNLOADS.mac, RECORDER_DOWNLOADS.windows];
   return (
     <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 ring-1 ring-slate-200">
       <p className="flex items-center gap-2 font-semibold text-slate-800">
@@ -91,6 +102,9 @@ function RecorderPanel({ folder, company }: { folder: string; company: string })
             so &ldquo;you&rdquo; and &ldquo;them&rdquo; separate perfectly. When you stop, the recording is sent here and transcribed. Always tell the interviewer you&apos;re recording.
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
+            <a href={primary.href} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700">
+              {primary.primary} ↗
+            </a>
             <a href={deepLink} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200 hover:bg-indigo-50">
               Open the recorder ↗
             </a>
@@ -98,6 +112,12 @@ function RecorderPanel({ folder, company }: { folder: string; company: string })
               Check again
             </button>
           </div>
+          <p className="mt-2 text-[11px] text-slate-400">
+            Already installed? Use Open the recorder. Other platform:{" "}
+            <a href={other.href} target="_blank" rel="noreferrer" className="font-medium text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline">
+              {other.secondary}
+            </a>
+          </p>
         </>
       )}
     </div>
