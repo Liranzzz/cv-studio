@@ -1,11 +1,13 @@
 import fs from "node:fs";
 import { PrepValidationError, buildPrep, generatePrep, interviewPrepPrompt, parsePrepJson, prepHtmlPath } from "@/lib/server/interviewPrep";
 import { aiMode } from "@/lib/server/llm";
+import { readUserConfig } from "@/lib/server/userConfig";
+import { toLang } from "@/lib/languages";
 
 /**
  * Interview Prep workspace for one company folder.
  * GET  ?folder=<name>[&download=1]         -> the built <folder>/interview_prep.html, to open in a new browser tab (or save)
- * POST {folderName, company?}              -> generates it with the configured AI provider; in Manual mode returns {manual, prompt}
+ * POST {folderName, company?, lang?}       -> generates it (lang: CV Studio's choice, else Settings' prep_language) with the configured AI provider; in Manual mode returns {manual, prompt}
  * POST {folderName, company?, manualJson}  -> builds it from the JSON pasted back from any AI chat (no AI call)
  */
 
@@ -38,16 +40,17 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { folderName, company, manualJson } = await req.json().catch(() => ({}));
+  const { folderName, company, manualJson, lang: rawLang } = await req.json().catch(() => ({}));
+  const lang = toLang(rawLang, readUserConfig().prep_language);
   try {
     if (typeof folderName !== "string" || !folderName) throw new Error("Missing folderName.");
     const name = typeof company === "string" ? company : undefined;
     if (typeof manualJson === "string" && manualJson.trim()) {
-      const { warnings } = await buildPrep(folderName, parsePrepJson(manualJson));
+      const { warnings } = await buildPrep(folderName, parsePrepJson(manualJson), lang);
       return Response.json({ ok: true, warnings });
     }
-    if (aiMode() === "manual") return Response.json({ manual: true, prompt: interviewPrepPrompt(folderName, name) });
-    const { warnings } = await generatePrep(folderName, name);
+    if (aiMode() === "manual") return Response.json({ manual: true, prompt: interviewPrepPrompt(folderName, name, lang) });
+    const { warnings } = await generatePrep(folderName, name, lang);
     return Response.json({ ok: true, warnings });
   } catch (e) {
     const problems = e instanceof PrepValidationError ? e.problems : undefined;

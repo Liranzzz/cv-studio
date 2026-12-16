@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CV_DIR } from "./folders";
 import { pythonBin } from "./python";
+import { toLang, type Lang } from "../languages";
 
 /** ~/CV/user_config.json (personal, git-ignored). Python reads the same file through ~/CV/cv_config.py. */
 export const USER_CONFIG_PATH = path.join(CV_DIR, "user_config.json");
@@ -38,6 +39,8 @@ export type UserConfig = {
   email_provider: "gmail_oauth" | "imap";
   email_label: string;
   gmail_alerts_label: string;
+  cv_language: Lang; // tailored CV, cover letter and outreach note (lib/languages.ts)
+  prep_language: Lang; // Interview Prep brief
   pdf: { font: string; font_size_pt: number; word_min: number; word_max: number };
   tailoring: { pillars: string; forbidden_strings: string[]; custom_instructions: string; cover_letter_examples: string; outreach_examples: string };
   job_sources: JobSource[];
@@ -58,6 +61,8 @@ const DEFAULTS: Omit<UserConfig, "job_sources" | "target_roles" | "negative_keyw
   email_provider: "gmail_oauth",
   email_label: "INBOX",
   gmail_alerts_label: "Jobs_Alerts",
+  cv_language: "en",
+  prep_language: "en",
   pdf: { font: "Arial", font_size_pt: 9, word_min: 850, word_max: 1100 },
   tailoring: { pillars: "", forbidden_strings: [], custom_instructions: "", cover_letter_examples: "", outreach_examples: "" },
 };
@@ -88,6 +93,8 @@ export function readUserConfig(): UserConfig {
     excluded_companies: [],
     job_sources: [],
     ...data,
+    cv_language: toLang(data.cv_language), // missing (older files) or hand-edited to something unknown -> English
+    prep_language: toLang(data.prep_language),
     pdf: { ...DEFAULTS.pdf, ...(data.pdf ?? {}) },
     tailoring: { ...DEFAULTS.tailoring, ...(data.tailoring ?? {}) },
   } as UserConfig;

@@ -9,6 +9,7 @@ import { llmText } from "./llm";
 import { pythonBin } from "./python";
 import { MASTER_CV_PATH } from "./settings";
 import { candidateName, readUserConfig } from "./userConfig";
+import { DEFAULT_LANG, isRtl, langName, type Lang } from "../languages";
 
 /**
  * Interview Prep workspace (bundled skill in ~/CV/interview_prep/): the AI writes ONE content JSON, and
@@ -55,7 +56,8 @@ function prepInputs(folder: string, companyOverride?: string) {
 }
 
 /** The full generation prompt (also what Manual mode copies into a web chat). */
-export function interviewPrepPrompt(folder: string, companyOverride?: string): string {
+export function interviewPrepPrompt(folder: string, companyOverride?: string, lang: Lang = DEFAULT_LANG): string {
+  const L = langName(lang);
   const x = prepInputs(folder, companyOverride);
   const cfg = readUserConfig();
   const name = candidateName(cfg);
@@ -118,7 +120,8 @@ Interviewer: unknown (see above)
 ${x.jobText}
 </job_description>
 
-Language: if the job description is mainly in Hebrew, use lang "he" and dir "rtl"; otherwise "en" and "ltr".
+Language: write the whole workspace (every title, card, spoken line, anchor, question, checklist item and term explanation) in natural, fluent ${L}, as a native speaker would say it in an interview, whatever language the job description or CVs are in. Keep standard English tech and product terms and acronyms exactly as they are, in Latin letters (AI, RAG, LLM, SaaS, API, B2B, OKRs, KPIs, plus company, product and tool names). Translate wording, never facts: every number, company, date and qualifier stays exactly as in the CVs.
+Set meta.lang "${lang}" and meta.dir "${isRtl(lang) ? "rtl" : "ltr"}".
 meta.id: a lowercase slug "<company>-<role>" using only a-z, 0-9 and "-".
 
 Reply with only the complete JSON object inside one block, and nothing else:
@@ -153,8 +156,12 @@ export class PrepValidationError extends Error {
  * Validate + build with interview_prep/scripts/build.py (project Python), in a temp dir first so a failed build never
  * replaces a working interview_prep.html. Then write <folder>/interview_prep.json + interview_prep.html.
  */
-export async function buildPrep(folder: string, data: unknown): Promise<{ warnings: string[] }> {
+export async function buildPrep(folder: string, data: unknown, lang?: Lang): Promise<{ warnings: string[] }> {
   const dir = safeFolder(folder);
+  // The chosen language decides meta.lang / meta.dir, whatever the AI wrote: the web workspace and InterviewHUD both
+  // lay out the page from them (Hebrew -> right-to-left).
+  const meta = (data as { meta?: Record<string, unknown> } | null)?.meta;
+  if (lang && meta && typeof meta === "object") Object.assign(meta, { lang, dir: isRtl(lang) ? "rtl" : "ltr" });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cv-prep-"));
   try {
     const jsonPath = path.join(tmp, PREP_JSON);
@@ -184,18 +191,18 @@ export async function buildPrep(folder: string, data: unknown): Promise<{ warnin
 const PREP_LLM = { maxTokens: 64000, effort: "medium" } as const;
 
 /** Provider mode: generate, build, and on validation errors run ONE corrective pass with the exact problems. */
-export async function generatePrep(folder: string, companyOverride?: string) {
-  const prompt = interviewPrepPrompt(folder, companyOverride);
+export async function generatePrep(folder: string, companyOverride?: string, lang: Lang = DEFAULT_LANG) {
+  const prompt = interviewPrepPrompt(folder, companyOverride, lang);
   const first = await llmText({ prompt, ...PREP_LLM });
   try {
-    return await buildPrep(folder, parsePrepJson(first));
+    return await buildPrep(folder, parsePrepJson(first), lang);
   } catch (e) {
     const problems = e instanceof PrepValidationError ? e.problems : [(e as Error).message];
     const fix = await llmText({
       prompt: `${prompt}\n\nYour previous reply (below) failed validation:\n${problems.map((p) => `- ${p}`).join("\n")}\n\n<previous_reply>\n${first}\n</previous_reply>\n\nReturn the corrected, complete JSON inside <json>...</json>. Fix exactly these problems and keep everything else.`,
       ...PREP_LLM,
     });
-    return await buildPrep(folder, parsePrepJson(fix));
+    return await buildPrep(folder, parsePrepJson(fix), lang);
   }
 }
 

@@ -59,6 +59,8 @@ DEFAULTS = {
     "email_provider": "gmail_oauth",  # or "imap" (credentials in dashboard/.env.local)
     "email_label": "INBOX",           # label / folder the application-email sync scans
     "gmail_alerts_label": "Jobs_Alerts",
+    "cv_language": "en",    # tailored CV, cover letter, outreach note: en|he|de|fr|es|nl|pt
+    "prep_language": "en",  # Interview Prep brief (independent of the CV language)
     "pdf": {"font": "Arial", "font_size_pt": 9, "word_min": 850, "word_max": 1100},
     "tailoring": {
         "pillars": "",

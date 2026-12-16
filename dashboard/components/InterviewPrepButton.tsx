@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { Check, ClipboardCopy, FolderOpen, Info, Loader2, MonitorSmartphone, RefreshCw, X } from "lucide-react";
 import { Button, LinkButton, api } from "./ui";
+import { LangSelect } from "./LangSelect";
+import { langName, type Lang } from "@/lib/languages";
 
 type Result = { ok?: boolean; manual?: boolean; prompt?: string; warnings?: string[] };
 
@@ -21,7 +23,7 @@ const stamp = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 
 export function useInterviewPrep({ folder, company, prepAt, onChanged }: { folder: string; company: string; prepAt: string | null; onChanged: () => void }) {
   const [busy, setBusy] = useState<Record<string, true>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [manual, setManual] = useState<{ folder: string; company: string; prompt: string } | null>(null);
+  const [manual, setManual] = useState<{ folder: string; company: string; prompt: string; lang?: Lang } | null>(null);
   // Flips to "ready" the moment a build succeeds, before the folder list reloads.
   const [built, setBuilt] = useState<Record<string, string>>({});
   const builtAt = built[folder] ?? null;
@@ -34,14 +36,15 @@ export function useInterviewPrep({ folder, company, prepAt, onChanged }: { folde
     window.open(prepUrl(f), "_blank", "noopener");
   };
 
-  async function generate() {
+  /** `lang`: CV Studio's per-job choice; without it the server uses Settings' prep_language. */
+  async function generate(lang?: Lang) {
     if (readyAt && !confirm("Regenerate Interview Prep? This will overwrite the existing file.")) return;
     const f = folder;
     setBusy((b) => ({ ...b, [f]: true }));
     setErrors(({ [f]: _, ...rest }) => rest);
     try {
-      const res = await api<Result>("/api/cv/interview-prep", { method: "POST", json: { folderName: f, company } });
-      if (res.manual && res.prompt) setManual({ folder: f, company, prompt: res.prompt });
+      const res = await api<Result>("/api/cv/interview-prep", { method: "POST", json: { folderName: f, company, lang } });
+      if (res.manual && res.prompt) setManual({ folder: f, company, prompt: res.prompt, lang });
       else done(f);
     } catch (e) {
       setErrors((x) => ({ ...x, [f]: (e as Error).message }));
@@ -55,6 +58,7 @@ export function useInterviewPrep({ folder, company, prepAt, onChanged }: { folde
       folder={manual.folder}
       company={manual.company}
       prompt={manual.prompt}
+      lang={manual.lang}
       onClose={() => setManual(null)}
       onBuilt={() => {
         setManual(null);
@@ -95,7 +99,7 @@ export function InterviewPrepButton({ folder, company, prepAt, onChanged, size =
           <LinkButton href={prep.url} target="_blank" rel="noopener" size={size} title={`Open ${prep.filePath} in a new tab (no AI call)`}>
             Open Interview Prep ↗
           </LinkButton>
-          <Button variant="ghost" size="sm" onClick={prep.generate} disabled={busy} aria-label="Regenerate Interview Prep" title="Regenerate Interview Prep (overwrites the existing file)">
+          <Button variant="ghost" size="sm" onClick={() => prep.generate()} disabled={busy} aria-label="Regenerate Interview Prep" title="Regenerate Interview Prep (overwrites the existing file)">
             {busy ? <Loader2 className="size-4 animate-spin" /> : null} {busy ? "Regenerating…" : "Regenerate 🔄"}
           </Button>
           {showFile && (
@@ -110,7 +114,7 @@ export function InterviewPrepButton({ folder, company, prepAt, onChanged, size =
           )}
         </span>
       ) : (
-        <Button size={size} onClick={prep.generate} disabled={busy} title="Build a company-specific interview prep workspace from the CV you sent, your Master CV and the JD">
+        <Button size={size} onClick={() => prep.generate()} disabled={busy} title="Build a company-specific interview prep workspace from the CV you sent, your Master CV and the JD">
           {busy ? <Loader2 className="size-4 animate-spin" /> : null} {busy ? "Building prep (1-3 min)…" : "Generate Interview Prep 🎯"}
         </Button>
       )}
@@ -125,8 +129,14 @@ export function InterviewPrepButton({ folder, company, prepAt, onChanged, size =
 }
 
 /** CV Studio's "🎯 Interview Prep" view: a launch card, a progress state, or the ready workspace card. */
-export function InterviewPrepView({ prep, company }: { prep: ReturnType<typeof useInterviewPrep>; company: string }) {
+export function InterviewPrepView({ prep, company, lang, onLangChange }: {
+  prep: ReturnType<typeof useInterviewPrep>;
+  company: string;
+  lang: Lang; // this job's prep language (Settings' prep_language until changed here)
+  onLangChange: (l: Lang) => void;
+}) {
   const { readyAt, busy } = prep;
+  const langPicker = <LangSelect value={lang} onChange={onLangChange} label="Interview Prep language" title={`Interview Prep language: ${langName(lang)} (independent of the CV language)`} />;
   return (
     <div className="flex h-full items-start justify-center overflow-y-auto p-6">
       <div className="w-full max-w-xl rounded-xl bg-white p-8 text-center ring-1 ring-slate-200">
@@ -169,7 +179,8 @@ export function InterviewPrepView({ prep, company }: { prep: ReturnType<typeof u
               <Button variant="ghost" size="sm" onClick={prep.reveal} title="Show the file in Finder">
                 <FolderOpen className="size-3.5" /> Reveal in Finder
               </Button>
-              <Button variant="ghost" size="sm" onClick={prep.generate} aria-label="Regenerate Interview Prep" title="Regenerate Interview Prep (overwrites the existing file)">
+              {langPicker}
+              <Button variant="ghost" size="sm" onClick={() => prep.generate(lang)} aria-label="Regenerate Interview Prep" title="Regenerate Interview Prep (overwrites the existing file)">
                 <RefreshCw className="size-3.5" /> Regenerate
               </Button>
             </div>
@@ -186,13 +197,16 @@ export function InterviewPrepView({ prep, company }: { prep: ReturnType<typeof u
                 readiness checklist. One AI request.
               </p>
             </div>
+            <div className="flex items-center justify-center gap-2">
+            {langPicker}
             <button
               type="button"
-              onClick={prep.generate}
+              onClick={() => prep.generate(lang)}
               className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
             >
               Generate Interview Prep 🎯
             </button>
+            </div>
           </div>
         )}
         {prep.error && (
@@ -265,7 +279,7 @@ function HudButton({ folder }: { folder: string }) {
   );
 }
 
-function ManualPrepDialog({ folder, company, prompt, onClose, onBuilt }: { folder: string; company: string; prompt: string; onClose: () => void; onBuilt: () => void }) {
+function ManualPrepDialog({ folder, company, prompt, lang, onClose, onBuilt }: { folder: string; company: string; prompt: string; lang?: Lang; onClose: () => void; onBuilt: () => void }) {
   const [reply, setReply] = useState("");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -278,7 +292,7 @@ function ManualPrepDialog({ folder, company, prompt, onClose, onBuilt }: { folde
       const res = await fetch("/api/cv/interview-prep", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folderName: folder, company, manualJson: reply }),
+        body: JSON.stringify({ folderName: folder, company, manualJson: reply, lang }),
       });
       const d = await res.json();
       if (!res.ok) throw Object.assign(new Error(d.error ?? res.statusText), { problems: d.problems as string[] | undefined });

@@ -2,6 +2,7 @@ import { readEnvLocal, maskKey } from "@/lib/server/envLocal";
 import { aiSettings, claudeBin, providerOptions } from "@/lib/server/llm";
 import { PDF_FONTS, applyPdfStyle, onboardingStatus } from "@/lib/server/settings";
 import { readUserConfig, updateUserConfig, type UserConfig } from "@/lib/server/userConfig";
+import { isLang } from "@/lib/languages";
 
 /** Everything Profile & Settings ⚙️ shows. Secrets are only ever returned masked. */
 export async function GET() {
@@ -32,6 +33,12 @@ export async function PUT(req: Request) {
     if (typeof body[k] === "string") patch[k] = body[k]!.trim();
   }
   for (const k of LIST_KEYS) if (Array.isArray(body[k])) patch[k] = body[k]!.map((x) => String(x).trim()).filter(Boolean);
+  for (const k of ["cv_language", "prep_language"] as const) {
+    if (body[k] !== undefined) {
+      if (!isLang(body[k])) return Response.json({ error: `Unsupported language: ${String(body[k])}` }, { status: 400 });
+      patch[k] = body[k];
+    }
+  }
   if (typeof body.telemetry_enabled === "boolean") patch.telemetry_enabled = body.telemetry_enabled;
   if (body.email_provider === "gmail_oauth" || body.email_provider === "imap") patch.email_provider = body.email_provider;
   if (body.years_experience === null || typeof body.years_experience === "number") patch.years_experience = body.years_experience;

@@ -81,6 +81,13 @@ const ENV = {
   DYLD_FALLBACK_LIBRARY_PATH: "/opt/homebrew/lib",
 };
 
+/** True when Hebrew letters outnumber Latin ones (English terms like "AI" or "SaaS" inside a Hebrew CV don't flip it). */
+export function isMostlyHebrew(text: string): boolean {
+  const hebrew = text.match(/[\u0590-\u05FF]/g)?.length ?? 0;
+  const latin = text.match(/[A-Za-z]/g)?.length ?? 0;
+  return hebrew > latin;
+}
+
 async function pageCount(pdfPath: string): Promise<number | null> {
   try {
     const { stdout } = await run("pdfinfo", [pdfPath], { env: ENV });
@@ -99,11 +106,14 @@ export async function renderPdf(mdPath: string): Promise<{ pdfPath: string; page
   const md = fs.readFileSync(mdPath, "utf8");
   const clean = sanitizeCvText(md);
   if (clean !== md) fs.writeFileSync(mdPath, clean);
+  // A Hebrew CV renders right-to-left (<html lang="he" dir="rtl">, see style.css). Detected from the text itself, so a
+  // later manual edit + "Save & Re-render PDF" keeps the direction without storing the language anywhere.
+  const rtl = isMostlyHebrew(clean);
 
   const pdfPath = mdPath.replace(/\.md$/, ".pdf");
   await run(
     "pandoc",
-    [mdPath, "-f", "markdown", "-t", "html5", "--standalone", "--metadata", `pagetitle=${readUserConfig().full_name.trim() || "My"} CV`, "--css", STYLE_CSS, "--pdf-engine=weasyprint", "-o", pdfPath],
+    [mdPath, "-f", "markdown", "-t", "html5", "--standalone", "--metadata", `pagetitle=${readUserConfig().full_name.trim() || "My"} CV`, ...(rtl ? ["--metadata", "lang=he", "--metadata", "dir=rtl"] : []), "--css", STYLE_CSS, "--pdf-engine=weasyprint", "-o", pdfPath],
     { timeout: 120_000, env: ENV },
   );
   return { pdfPath, pages: await pageCount(pdfPath) };

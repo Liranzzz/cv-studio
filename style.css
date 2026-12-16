@@ -115,3 +115,19 @@ h2:nth-last-of-type(-n + 4) + p {
 h2:nth-last-of-type(-n + 4) + ul li {
   margin-bottom: 1pt;
 }
+
+/* --- Right-to-left CVs (Hebrew): pandoc sets <html lang="he" dir="rtl">. Text flows right to left; bullets and the
+   contact line mirror. English terms inside the text keep their own direction automatically. --- */
+html[dir="rtl"] body {
+  text-align: right;
+}
+html[dir="rtl"] ul {
+  padding-left: 0;
+  padding-right: 12pt;
+}
+html[dir="rtl"] h1 + p + ul {
+  padding-right: 0;
+}
+html[dir="rtl"] h2 {
+  letter-spacing: 0; /* the wide uppercase tracking is for Latin headings; Hebrew has no capitals and reads better tight */
+}

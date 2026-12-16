@@ -9,9 +9,10 @@ import { Button, api } from "./ui";
  * Manual (copy-paste) AI mode in CV Studio: copy the full tailoring prompt into any free AI chat,
  * paste the reply back, and the CV is saved, checked and rendered to PDF. No API key needed.
  */
-export function ManualAiPanel({ folder, cvFile, onDone, onClose }: {
+export function ManualAiPanel({ folder, cvFile, lang, onDone, onClose }: {
   folder: string;
   cvFile: string;
+  lang?: string; // CV Studio's chosen CV language (the server falls back to Settings' default)
   onDone: (result: { cvFile: string; pages: number | null; validation: CvCheck | null }) => void;
   onClose?: () => void;
 }) {
@@ -24,7 +25,7 @@ export function ManualAiPanel({ folder, cvFile, onDone, onClose }: {
     setBusy("copy");
     setError(null);
     try {
-      const { prompt } = await api<{ prompt: string }>(`/api/cv/manual?folder=${encodeURIComponent(folder)}&cvFile=${encodeURIComponent(cvFile)}`);
+      const { prompt } = await api<{ prompt: string }>(`/api/cv/manual?folder=${encodeURIComponent(folder)}&cvFile=${encodeURIComponent(cvFile)}${lang ? `&lang=${lang}` : ""}`);
       await navigator.clipboard.writeText(prompt);
       setCopied(true);
       setTimeout(() => setCopied(false), 4000);
@@ -39,7 +40,7 @@ export function ManualAiPanel({ folder, cvFile, onDone, onClose }: {
     setBusy("submit");
     setError(null);
     try {
-      const res = await api<{ cvFile: string; pages: number | null; validation: CvCheck | null }>("/api/cv/manual", { method: "POST", json: { folder, cvFile, text: reply } });
+      const res = await api<{ cvFile: string; pages: number | null; validation: CvCheck | null }>("/api/cv/manual", { method: "POST", json: { folder, cvFile, text: reply, lang } });
       setReply("");
       onDone(res);
     } catch (e) {

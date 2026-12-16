@@ -6,6 +6,7 @@ import { findJobForFolder } from "./jobText";
 import { llmText } from "./llm";
 import { stripForbidden } from "./pdf";
 import { candidateName, readUserConfig, type UserConfig } from "./userConfig";
+import { DEFAULT_LANG, languageRule, type Lang } from "../languages";
 
 /** Cover letter signature (CLAUDE.md §6) from Profile & Settings: name, email, phone, LinkedIn. */
 const signature = (cfg: UserConfig) => [cfg.full_name, cfg.email, cfg.phone, cfg.linkedin_url].map((x) => x?.trim()).filter(Boolean).join("\n");
@@ -53,8 +54,21 @@ function cleanBody(raw: string, cfg: UserConfig): string {
     .trim();
 }
 
+/** The cover letter's fixed opening line, in the letter's language. */
+const GREETING: Record<Lang, (company: string) => string> = {
+  en: (c) => `Hi ${c} team 👋`,
+  he: (c) => `היי צוות ${c} 👋`,
+  de: (c) => `Hallo ${c} Team 👋`,
+  fr: (c) => `Bonjour l'équipe ${c} 👋`,
+  es: (c) => `Hola, equipo de ${c} 👋`,
+  nl: (c) => `Hoi ${c} team 👋`,
+  pt: (c) => `Olá, equipe ${c} 👋`,
+};
+
 /** Generate a cover letter (§6) or personal outreach note (§7) from the master CV, the tailored CV and the JD. */
-export async function generateDoc(folder: string, kind: DocKind, cvFile?: string) {
+export async function generateDoc(folder: string, kind: DocKind, cvFile?: string, lang: Lang = DEFAULT_LANG) {
+  const rule = languageRule(lang);
+  const langLine = rule ? `\n${rule}\n` : "";
   const cfg = readUserConfig();
   const name = candidateName(cfg);
   const dir = safeFolder(folder);
@@ -83,11 +97,12 @@ ${claudeSection(6)}
 </rules>
 
 ${context}
+${langLine}
 Output only the four paragraphs of the body, separated by blank lines, ${COVER_LETTER_MIN_WORDS}-${COVER_LETTER_MAX_WORDS} words in total.
-Do not write the "Hi ${company} team" opening or the signature; they are added automatically.
+Do not write the "${GREETING[lang](company).replace(" 👋", "")}" opening or the signature; they are added automatically.
 Never use an em dash or an en dash anywhere. No preamble, no notes, no Markdown.`;
     const body = cleanBody(await llmText({ prompt, maxTokens: 16000, effort: "high" }), cfg);
-    return saveDoc(folder, kind, `Hi ${company} team 👋\n\n${body}\n\n${signature(cfg)}\n`);
+    return saveDoc(folder, kind, `${GREETING[lang](company)}\n\n${body}\n\n${signature(cfg)}\n`);
   }
 
   const prompt = `Write a personal outreach note from ${name} to the recruiter or hiring manager at ${company}.
@@ -97,7 +112,7 @@ Follow these rules exactly (Section 7 of ${name}'s CLAUDE.md):
 ${claudeSection(7)}
 </rules>
 
-${context}
+${context}${langLine}
 Output only the 3-4 sentences of the note as one paragraph: no greeting, no sign-off, no preamble, no Markdown.
 Never use an em dash or an en dash anywhere.`;
   return saveDoc(folder, kind, cleanBody(await llmText({ prompt, maxTokens: 16000, effort: "high" }), cfg) + "\n");
@@ -107,9 +122,9 @@ Never use an em dash or an en dash anywhere.`;
  * The optional extras after a CV is (re)generated: off by default, each only when its checkbox was ticked.
  * A failure here never fails the CV itself; it is reported back as a message.
  */
-export async function generateExtras(folder: string, cvFile: string, opts: { coverLetter?: unknown; outreachNote?: unknown }) {
+export async function generateExtras(folder: string, cvFile: string, opts: { coverLetter?: unknown; outreachNote?: unknown }, lang: Lang = DEFAULT_LANG) {
   const kinds: DocKind[] = [...(opts.coverLetter === true ? (["cover"] as const) : []), ...(opts.outreachNote === true ? (["note"] as const) : [])];
-  const results = await Promise.allSettled(kinds.map((k) => generateDoc(folder, k, cvFile)));
+  const results = await Promise.allSettled(kinds.map((k) => generateDoc(folder, k, cvFile, lang)));
   return {
     generated: kinds.filter((_, i) => results[i].status === "fulfilled"),
     errors: kinds.flatMap((k, i) => (results[i].status === "rejected" ? [`${DOC_META[k].label}: ${(results[i] as PromiseRejectedResult).reason?.message ?? "failed"}`] : [])),

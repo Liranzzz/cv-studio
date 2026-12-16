@@ -7,6 +7,8 @@ import { ManualAiPanel, manualDoneNote } from "./ManualAiPanel";
 import { Button, api, relativeTime } from "./ui";
 import { InterviewPrepView, useInterviewPrep } from "./InterviewPrepButton";
 import { DocPanel, ExtrasCheckboxes, NO_EXTRAS, type ExtraOptions } from "./DocPanel";
+import { LangSelect } from "./LangSelect";
+import { DEFAULT_LANG, langName, toLang, type Lang } from "@/lib/languages";
 
 /** `manual`: open the Manual (copy-paste) AI panel for this CV, e.g. after Approve & Generate without an API key. */
 export type Selection = { folder: string; cvFile: string; manual?: boolean } | null;
@@ -71,6 +73,24 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
   const [docExists, setDocExists] = useState<{ cover: boolean; note: boolean }>({ cover: false, note: false });
   const onCoverExists = useCallback((e: boolean) => setDocExists((d) => (d.cover === e ? d : { ...d, cover: e })), []);
   const onNoteExists = useCallback((e: boolean) => setDocExists((d) => (d.note === e ? d : { ...d, note: e })), []);
+  // Output languages: Settings' defaults (cv_language / prep_language), overridable per job here (kept in memory).
+  const [langDefaults, setLangDefaults] = useState<{ cv: Lang; prep: Lang }>({ cv: DEFAULT_LANG, prep: DEFAULT_LANG });
+  const [cvLangFor, setCvLangFor] = useState<Record<string, Lang>>({});
+  const [prepLangFor, setPrepLangFor] = useState<Record<string, Lang>>({});
+  useEffect(() => {
+    api<{ config: { cv_language?: string; prep_language?: string } }>("/api/settings")
+      .then((s) => setLangDefaults({ cv: toLang(s.config.cv_language), prep: toLang(s.config.prep_language) }))
+      .catch(() => {});
+  }, []);
+  const folderKey = selection?.folder ?? "";
+  const cvLang = cvLangFor[folderKey] ?? langDefaults.cv;
+  const prepLang = prepLangFor[folderKey] ?? langDefaults.prep;
+  const setCvLang = (l: Lang) => setCvLangFor((m) => ({ ...m, [folderKey]: l }));
+  const setPrepLang = (l: Lang) => setPrepLangFor((m) => ({ ...m, [folderKey]: l }));
+  const cvLangPicker = (
+    <LangSelect value={cvLang} onChange={setCvLang} label="CV, cover letter & outreach language" title={`CV, cover letter & outreach note language: ${langName(cvLang)}`} />
+  );
+
   const prep = useInterviewPrep({
     folder: current?.name ?? "",
     company: current?.name.replace(/_/g, " ") ?? "",
@@ -194,7 +214,7 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
       const res = await fetch("/api/cv/regenerate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder: target.folder, cvFile: target.cvFile, ...extras }),
+        body: JSON.stringify({ folder: target.folder, cvFile: target.cvFile, ...extras, lang: cvLang }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 422 && data.needsJd) {
@@ -421,7 +441,11 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
                       {regenerating ? <Loader2 className="size-4 animate-spin text-slate-400" /> : <RefreshCw className="size-4 text-slate-400" />}
                       {regenerating ? "Regenerating…" : "Regenerate CV"}
                     </button>
-                    <div className="mt-1.5 border-t border-slate-100 px-2 pb-1 pt-2">
+                    <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-100 px-2 py-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Language</span>
+                      {cvLangPicker}
+                    </div>
+                    <div className="border-t border-slate-100 px-2 pb-1 pt-2">
                       <p className="pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Also generate with the CV</p>
                       <ExtrasCheckboxes compact value={extras} onChange={setExtras} />
                     </div>
@@ -537,6 +561,7 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
             key={`manual-${selection.folder}/${selection.cvFile}`}
             folder={selection.folder}
             cvFile={selection.cvFile}
+            lang={cvLang}
             onClose={isManualPlaceholder(saved) ? undefined : () => setManualFor(null)}
             onDone={async (r) => {
               setManualFor(null);
@@ -588,19 +613,22 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
 
       {current && (
         <div className={`min-h-0 rounded-xl bg-slate-50 ring-1 ring-slate-200 ${view === "prep" ? "block" : "hidden"}`} role="tabpanel" aria-label="Interview Prep">
-          <InterviewPrepView prep={prep} company={company} />
+          <InterviewPrepView prep={prep} company={company} lang={prepLang} onLangChange={setPrepLang} />
         </div>
       )}
 
       {selection && (
         <div className={`min-h-0 overflow-y-auto ${view === "docs" ? "block" : "hidden"}`} role="tabpanel" aria-label="Cover Letter & Outreach">
           <div className="mx-auto max-w-3xl space-y-4 pb-4">
-            <p className="text-sm text-slate-500">
-              Optional documents for {company || "this company"}, written from the tailored CV and the job description. Generate either one on demand, edit, then copy it into the
-              application or message.
-            </p>
-            <DocPanel key={`cover-${selection.folder}`} kind="cover" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} onExistsChange={onCoverExists} />
-            <DocPanel key={`note-${selection.folder}`} kind="note" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} onExistsChange={onNoteExists} />
+            <div className="flex items-start justify-between gap-4">
+              <p className="text-sm text-slate-500">
+                Optional documents for {company || "this company"}, written from the tailored CV and the job description. Generate either one on demand, edit, then copy it into the
+                application or message.
+              </p>
+              {cvLangPicker}
+            </div>
+            <DocPanel key={`cover-${selection.folder}`} kind="cover" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} lang={cvLang} onExistsChange={onCoverExists} />
+            <DocPanel key={`note-${selection.folder}`} kind="note" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} lang={cvLang} onExistsChange={onNoteExists} />
           </div>
         </div>
       )}

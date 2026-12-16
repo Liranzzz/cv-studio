@@ -13,6 +13,7 @@ TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "template.html"
 CATS = {"frame", "core", "deepdive", "design", "story", "ai"}
 BADGES = {"verified", "hypothesis", "mixed"} | CATS
 KINDS = {"thought", "design", "questions", "ready"}
+LANGS = ("en", "he", "de", "fr", "es", "nl", "pt")  # template UI strings exist for he/en; others use the English UI
 TERM_RE = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]")
 
 
@@ -36,8 +37,8 @@ def validate(d):
             errs.append(f"meta.{k} is missing")
     if meta.get("id") and not re.fullmatch(r"[a-z0-9-]+", meta["id"]):
         errs.append("meta.id must be a lowercase slug (company-role), e.g. 'top-solutions-nemala-pm'")
-    if meta.get("lang") not in ("he", "en"):
-        errs.append("meta.lang must be 'he' or 'en'")
+    if meta.get("lang") not in LANGS:
+        errs.append(f"meta.lang must be one of {', '.join(LANGS)}")
     if meta.get("dir") not in ("rtl", "ltr"):
         errs.append("meta.dir must be 'rtl' or 'ltr'")
 

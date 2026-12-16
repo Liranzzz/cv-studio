@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 export async function api<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const res = await fetch(url, {
@@ -74,18 +74,27 @@ export function relativeTime(iso: string | null) {
   return `${Math.round(hours / 24)} d ago`;
 }
 
-/** Product mark: a CV page launching forward like a paper plane, with a small side smile. */
+/** Product mark ("CV arrow monogram"): a C flowing into a V that rises as a growth arrow, indigo -> cyan -> emerald on dark navy. */
 export function LogoMark({ size = 34 }: { size?: number }) {
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, ""); // unique gradient id per instance (safe inside url(#…))
   return (
-    <span
-      className="inline-flex shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50"
-      style={{ width: size, height: size }}
-      aria-hidden
-    >
-      <svg width={Math.round(size * 0.59)} height={Math.round(size * 0.59)} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M4 11.5L20 4L14.5 20L11 13.5L4 11.5Z" fill="#4F46E5" stroke="#4F46E5" strokeWidth="1.6" strokeLinejoin="round" />
-        <path d="M7.5 16.5C8.8 18.2 11.2 18.5 13 17.3" stroke="#F97316" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-    </span>
+    <svg width={size} height={size} viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" className="shrink-0" aria-hidden>
+      <defs>
+        <linearGradient id={`cvGrad${id}`} x1="5" y1="26" x2="31" y2="9" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#4F46E5" />
+          <stop offset="52%" stopColor="#06B6D4" />
+          <stop offset="100%" stopColor="#10B981" />
+        </linearGradient>
+      </defs>
+      <rect width="36" height="36" rx="9" fill="#0F172A" />
+      <path
+        d="M15.5 13.5C14.2 12 12.2 11.5 10.3 12C7.8 12.7 6.5 15.3 7 18C7.5 20.8 9.8 22.6 12.5 22.3C14.4 22.1 15.8 21 16.6 19.3L20.5 23.2L26.8 12.8"
+        stroke={`url(#cvGrad${id})`}
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M22.5 12.5H27.3V17.3" stroke="#10B981" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

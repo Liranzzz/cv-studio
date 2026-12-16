@@ -10,8 +10,9 @@ import { Badge, Button, api } from "./ui";
  * personal outreach note (Personal_Note.md, §7). Never generated unless asked; legacy .txt files are shown read-through.
  * `version` changes after a (re)generation elsewhere so the panel reloads.
  */
-export function DocPanel({ kind, folder, cvFile, version = 0, onExistsChange }: {
+export function DocPanel({ kind, folder, cvFile, version = 0, lang, onExistsChange }: {
   kind: DocKind;
+  lang?: string; // CV Studio's chosen language for new drafts (the server falls back to Settings' cv_language)
   folder: string;
   cvFile: string;
   version?: number;
@@ -59,7 +60,7 @@ export function DocPanel({ kind, folder, cvFile, version = 0, onExistsChange }: 
     setBusy("generate");
     setMessage(null);
     try {
-      const d = await api<{ text: string; file: string }>("/api/docs", { method: "POST", json: { folder, kind, cvFile } });
+      const d = await api<{ text: string; file: string }>("/api/docs", { method: "POST", json: { folder, kind, cvFile, lang } });
       setText(d.text);
       setSaved(d.text);
       setFile(d.file);

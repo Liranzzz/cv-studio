@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { CheckCircle2, ChevronDown, Circle, Copy, Download, FlaskConical, Loader2, Plus, Save, Trash2, Upload } from "lucide-react";
 import { Badge, Button, api } from "./ui";
 import { STEP_TARGETS, type Onboarding } from "./SetupChecklist";
+import { LANGUAGES, toLang } from "@/lib/languages";
 
 // ---------- types mirrored from /api/settings ----------
 type JobSource = { id: string; type: string; name?: string; url?: string; slug?: string; uid?: string; collection_id?: string; enabled: boolean; builtin?: boolean; kind?: "builtin" | "custom" | "harvested" };
@@ -16,6 +17,8 @@ type Config = {
   negative_keywords: string[];
   excluded_companies: string[];
   location_filter?: string;
+  cv_language?: string;
+  prep_language?: string;
   years_experience: number | null;
   email_provider: "gmail_oauth" | "imap";
   email_label: string;
@@ -742,6 +745,8 @@ function TagInput({ id, value, onChange, placeholder }: { id: string; value: str
 function ProfileEssentials({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   const [name, setName] = useState(s.config.full_name);
   const [roles, setRoles] = useState(s.config.target_roles);
+  const [cvLang, setCvLang] = useState(toLang(s.config.cv_language));
+  const [prepLang, setPrepLang] = useState(toLang(s.config.prep_language));
   const [error, setError] = useState<string | null>(null);
   const { flash, badge } = useSavedFlash();
   const save = async (patch: Partial<Config>) => {
@@ -775,6 +780,44 @@ function ProfileEssentials({ s, onSaved }: { s: Settings; onSaved: () => void })
           />
           <span className="block text-xs text-slate-500">A job title must contain one of these. Press Enter or comma to add.</span>
         </div>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <Field label="CV & outreach language" hint="Default for tailored CVs, cover letters and outreach notes. Change it per job in CV Studio.">
+          <select
+            id="cv-language"
+            value={cvLang}
+            onChange={(e) => {
+              const v = toLang(e.target.value);
+              setCvLang(v);
+              save({ cv_language: v });
+            }}
+            className={input}
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Interview Prep language" hint="Default for Interview Prep briefs, independent of the CV (e.g. an English CV, a Hebrew prep).">
+          <select
+            id="prep-language"
+            value={prepLang}
+            onChange={(e) => {
+              const v = toLang(e.target.value);
+              setPrepLang(v);
+              save({ prep_language: v });
+            }}
+            className={input}
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        </Field>
       </div>
       {error && <p className="text-sm text-rose-700">{error}</p>}
     </Section>

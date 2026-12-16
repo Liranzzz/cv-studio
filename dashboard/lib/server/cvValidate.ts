@@ -4,6 +4,8 @@
  *  b) every role header ("### Company | Title | Dates") is kept verbatim, in order, none dropped or added
  *  c) every number in the tailored CV exists in the master (400K = 400,000; 1.5M = 1.5 million; "three" = 3)
  *  d) experience bullets, and bullets under an Achievements / Highlights section, carry a **bold** metric / outcome
+ * A CV written in another language than English (`translated`) has translated headings, so a) and b) compare structure
+ * instead of wording: the same number of sections, and every role's company and dates in order. c) and d) are unchanged.
  */
 
 export type CvSkeleton = { headings: string[]; roles: string[] };
@@ -70,15 +72,18 @@ export function ungroundedNumbers(master: string, generated: string): string[] {
 }
 
 /** Bullets inside role sections, or under an Achievements / Highlights "## " section, that lack a **bold** highlight. */
-export function bulletsWithoutBold(generated: string): string[] {
+/** `achievementsIndex`: for a translated CV, the position of the master's Achievements section among the "## " headings. */
+export function bulletsWithoutBold(generated: string, achievementsIndex = -1): string[] {
   const missing: string[] = [];
   let inRole = false;
   let inAchievements = false;
+  let h2 = -1;
   for (const line of stripComments(generated).split("\n")) {
     if (/^#\s/.test(line)) inRole = inAchievements = false;
     else if (/^##\s/.test(line)) {
       inRole = false;
-      inAchievements = ACHIEVEMENTS_RE.test(line);
+      h2 += 1;
+      inAchievements = ACHIEVEMENTS_RE.test(line) || h2 === achievementsIndex;
     } else if (/^###\s/.test(line)) inRole = ROLE_RE.test(line.trimEnd()); // a ### sub-heading stays inside its ## section
     else if ((inRole || inAchievements) && /^\s*[-*+]\s+\S/.test(line) && !/\*\*[^*]+\*\*/.test(line)) missing.push(line.trim().replace(/^[-*+]\s+/, "").slice(0, 90));
   }
@@ -87,10 +92,34 @@ export function bulletsWithoutBold(generated: string): string[] {
 
 export type CvValidation = { ok: boolean; violations: string[] };
 
-export function validateTailoredCv(masterMd: string, generatedMd: string): CvValidation {
+/** "Company | Title | 2022-2026" -> "Company | 2022-2026": what must survive translation unchanged. */
+const roleKey = (r: string) => {
+  const parts = r.split("|").map((p) => p.trim());
+  return `${parts[0]} | ${parts[parts.length - 1]}`;
+};
+
+export function validateTailoredCv(masterMd: string, generatedMd: string, opts: { translated?: boolean } = {}): CvValidation {
   const violations: string[] = [];
   const want = cvSkeleton(masterMd);
   const got = cvSkeleton(generatedMd);
+
+  if (opts.translated) {
+    if (want.headings.length !== got.headings.length) {
+      violations.push(`Keep exactly ${want.headings.length} top-level "## " sections, one per master section, in this order (translated): ${want.headings.map((h) => `"${h}"`).join(", ")}. Found ${got.headings.length}.`);
+    }
+    if (want.roles.length) {
+      const w = want.roles.map(roleKey);
+      const g = got.roles.map(roleKey);
+      const missing = want.roles.filter((r, i) => !g.includes(w[i]));
+      if (missing.length) violations.push(`Role headers missing, or with a changed company name or dates (keep those verbatim): ${missing.map((r) => `"### ${r}"`).join("; ")}.`);
+      else if (g.join("\n") !== w.join("\n")) violations.push("Roles must stay exactly the master CV's roles, in its reverse-chronological order.");
+    }
+    const numbers = ungroundedNumbers(masterMd, generatedMd);
+    if (numbers.length) violations.push(`Numbers that do not appear in the master CV (remove them or use the master's exact figures): ${numbers.join(", ")}.`);
+    const unbolded = bulletsWithoutBold(generatedMd, want.headings.findIndex((h) => ACHIEVEMENTS_RE.test(h)));
+    if (unbolded.length) violations.push(`Experience / achievement bullets missing their **bold** key metric/outcome: ${unbolded.map((b) => `"${b}"`).join("; ")}.`);
+    return { ok: violations.length === 0, violations };
+  }
 
   if (want.headings.join("\n") !== got.headings.join("\n")) {
     violations.push(

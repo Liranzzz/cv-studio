@@ -68,7 +68,7 @@ If the first message has only a company name, reply with one short message listi
 ## Schema
 
 ```
-meta:   id (lowercase slug company-role; namespaces saved state), lang "he"|"en", dir "rtl"|"ltr",
+meta:   id (lowercase slug company-role; namespaces saved state), lang "en"|"he"|"de"|"fr"|"es"|"nl"|"pt", dir "rtl"|"ltr",
         title, brand, sub (round · format · time · interviewer), optional: deckTitle, bgGroupLabel,
         legend{frame,core,deepdive,design,story,ai} to rename categories for this interview
 emergency: { steps[4], core }
@@ -88,4 +88,4 @@ badge.type: verified | hypothesis | mixed | any category
 
 ## Language
 
-Hebrew interview → `lang: "he", dir: "rtl"`. English interview → `"en"`, `"ltr"`. If the UI language in the profile differs from the interview language, the UI follows the profile and spoken lines follow the interview.
+Hebrew interview → `lang: "he", dir: "rtl"`. English interview → `"en"`, `"ltr"`. German, French, Spanish, Dutch or Portuguese → `"de"` / `"fr"` / `"es"` / `"nl"` / `"pt"`, `"ltr"` (the page's controls stay in English for these). If the UI language in the profile differs from the interview language, the UI follows the profile and spoken lines follow the interview.

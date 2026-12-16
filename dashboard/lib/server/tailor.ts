@@ -5,6 +5,7 @@ import { CV_DIR } from "./folders";
 import { llmText } from "./llm";
 import { sanitizeCvText } from "./pdf";
 import { candidateName, readUserConfig, type UserConfig } from "./userConfig";
+import { DEFAULT_LANG, langName, languageRule, type Lang } from "../languages";
 
 /** CLAUDE.md §5.2: map the role title to one of the four standard filename suffixes. */
 export function roleSuffix(title: string): "Senior AI PM" | "AI PM" | "Senior PM" | "PM" {
@@ -21,7 +22,11 @@ export function cvFileName(title: string, cfg = readUserConfig()) {
   return `${name ? `${name} ` : ""}CV ${ROLE_NAMES[roleSuffix(title)]}.md`;
 }
 
-const SYSTEM = (claudeMd: string, masterCv: string, cfg: UserConfig) => {
+const SYSTEM = (claudeMd: string, masterCv: string, cfg: UserConfig, lang: Lang) => {
+  // English keeps the original, fully locked rules. Another language translates the headings and narrative, so those
+  // lines change; everything about facts stays identical.
+  const en = lang === "en";
+  const L = langName(lang);
   const name = candidateName(cfg);
   const t = cfg.tailoring;
   const forbidden = t.forbidden_strings.filter(Boolean);
@@ -42,10 +47,17 @@ The master CV is a knowledge bank, not a template: it holds every fact you may u
 ${masterCv}
 </master_cv>
 
-LOCKED DOCUMENT SKELETON (taken from the master CV; copy it exactly):
+${
+    en
+      ? `LOCKED DOCUMENT SKELETON (taken from the master CV; copy it exactly):
 - Top-level section headings, exactly these, in exactly this order, with exactly this wording (never rename, merge, split, reorder, drop or add a "## " section; e.g. never turn one section into a different taxonomy). The headings are locked; what you write under the summary and highlight headings is not (see below):
 ${skeleton.headings.map((h) => `  ## ${h}`).join("\n")}
-${skeleton.roles.length ? `- Role headers, verbatim (company names, titles and date ranges character for character), every one of them, in exactly this order:\n${skeleton.roles.map((r) => `  ### ${r}`).join("\n")}\n` : ""}
+${skeleton.roles.length ? `- Role headers, verbatim (company names, titles and date ranges character for character), every one of them, in exactly this order:\n${skeleton.roles.map((r) => `  ### ${r}`).join("\n")}\n` : ""}`
+      : `LOCKED DOCUMENT SKELETON (taken from the master CV; the CV is written in ${L}):
+- Exactly these top-level "## " sections, in exactly this order, one heading per section, each heading translated naturally into ${L} (never merge, split, reorder, drop or add a section). Wherever the rules below name a heading, they mean its ${L} translation:
+${skeleton.headings.map((h) => `  ## ${h}`).join("\n")}
+${skeleton.roles.length ? `- Every role header, in exactly this order, keeping the "### Company | Title | Dates" structure: company names and date ranges character for character, the title translated into ${L} only where that is the norm (keep it in English otherwise):\n${skeleton.roles.map((r) => `  ### ${r}`).join("\n")}\n` : ""}`
+  }
 CLOSED-WORLD GROUNDING (strict):
 - You may select, combine, reorder and rephrase facts from anywhere in the master CV (any role, project, summary option or competency block) to highlight what matters for this job.
 - You MUST NOT invent anything: no metric, percentage, revenue figure, team size, customer, employer, title, date, tool or technology that is not explicitly in the master CV. Every number you write must appear in the master CV (same figure; "400K" for "400,000" is fine).
@@ -57,7 +69,7 @@ How to produce the tailored CV:
 - Output exactly ONE summary: "## ${summary}" followed by one paragraph. No option headings and no "### [OPTION ...]" lines.
 ${achievements ? `- "## ${achievements}": keep this heading exactly, but never copy its bullets from the master CV verbatim. Write 3-4 quantified bullets synthesized for this job: each one directly addresses one of the job's top priorities, draws its facts from anywhere in the master CV (any role, any period), and bolds (**...**) 1-2 of its metrics or outcomes, stated exactly as in the master CV with their qualifiers. Order them scope first: (1) the broadest domain or architecture ownership that matches the job's primary focus, (2) then deep execution case studies, (3) then 0->1 and revenue outcomes. No two bullets may repeat the same achievement or metric.\n` : ""}- Remove every HTML comment, every internal tag such as [AI_FOCUS], [CORE_PM_UX], [0_TO_1], and any instructional note.
 - Preserve facts, dates, ownership, metrics and their attribution. Never add experience, numbers or claims that are not in the master CV. Do not state total years of experience anywhere.
-- Keep the header block (name, headline, contact lines) exactly as in the master CV. Never include a personal website or portfolio link (LinkedIn only)${forbidden.length ? `, and never include any of these strings: ${forbidden.map((f) => `"${f}"`).join(", ")}` : ""}.
+- Keep the header block (name, ${en ? "headline, " : ""}contact lines) exactly as in the master CV${en ? "" : ` (translate only the headline into ${L})`}. Never include a personal website or portfolio link (LinkedIn only)${forbidden.length ? `, and never include any of these strings: ${forbidden.map((f) => `"${f}"`).join(", ")}` : ""}.
 
 Employment history: strict reverse-chronological order, relevance-driven depth (across all dates):
 - NEVER reorder roles by relevance. List every employer as its own role, from the most recent down to the earliest, exactly in the master CV's date order.
@@ -72,14 +84,14 @@ Length (2-3 A4 pages; no hard 2-page cutoff):
 - Keep closing sections (education, languages and similar) compact at the end, as in the master CV.
 
 Voice and scanning:
-- Write crisp, direct, confident English: active verbs, direct outcomes, short sentences, no stiff academic hedging. No robotic filler ("leading products from ambiguous customer needs through...", "combines X with Y", "leveraging", "spearheaded", "passionate").
+- Write crisp, direct, confident ${L}: active verbs, direct outcomes, short sentences, no stiff academic hedging. No robotic filler ("leading products from ambiguous customer needs through...", "combines X with Y", "leveraging", "spearheaded", "passionate").
 - State numbers crisply but keep them 100% truthful to the master CV, including their qualifiers ("estimated", "helped", "one customer" and similar attribution never disappears).
 - 5-second scan: in EVERY experience bullet, bold (**...**) 1-2 of its quantified metrics or business outcomes (a customer name if the bullet has no number). Bold short spans only (never whole sentences), only numbers stated exactly as in the master CV, and no bold in the Summary or Competencies.${achievements ? ` The same bolding applies to every "${achievements}" bullet.` : ""}
 - Use the job description's exact terminology (e.g. Product Discovery, Roadmapping, Design Systems, RAG, Evaluation, PLG) in the Summary and top bullets wherever the master CV supports it. Never claim a term the master CV doesn't back up.
-- Use plain ASCII Latin letters only (write "AI"): no lookalike Unicode characters or ligatures.
+- ${en ? `Use plain ASCII Latin letters only (write "AI")` : `Write every Latin-script term (AI, RAG, SaaS, names) in plain ASCII letters`}: no lookalike Unicode characters or ligatures.
 - Output clean Markdown that renders well with pandoc.
 ${t.custom_instructions.trim() ? `\nAdditional instructions from ${name} (follow them unless they conflict with the factual rules above):\n<custom_instructions>\n${t.custom_instructions.trim()}\n</custom_instructions>\n` : ""}
-BEFORE WRITING, work through these 4 steps privately. They guide your choices; never write them out:
+${en ? "" : `${languageRule(lang)}\n\n`}BEFORE WRITING, work through these 4 steps privately. They guide your choices; never write them out:
 1. JD decomposition: extract (a) the actual product and user problems, (b) the expected ownership and seniority, (c) must-have vs nice-to-have skills, (d) the users, buyers and collaborators, (e) the expected technical and hands-on depth, (f) the business outcomes. Repeated buzzwords never outweigh the core ownership requirements.
 2. Central positioning: choose ONE coherent positioning that both the job and the master CV support, and let it drive the summary${achievements ? `, the "${achievements}" order (scope first)` : ""}, competency order and bullet order.
 3. Candidate bullet evaluation: score candidate achievements on (a) direct relevance to this job over broad similarity, (b) clarity of personal ownership, using the master CV's own verb ("led", "owned", "helped lead", "partnered", "contributed"; never upgrade it), (c) specificity of scope plus a documented outcome, (d) zero redundancy across bullets. Keep the winners.
@@ -123,13 +135,13 @@ function extractCv(text: string): string {
  * the bold metrics are off, run ONE corrective pass listing the exact violations. Whatever still fails is returned
  * in `validation.violations` so the UI can warn; the CV is saved either way.
  */
-type TailorJob = { company: string; title: string; jobText: string };
+type TailorJob = { company: string; title: string; jobText: string; lang?: Lang };
 
 /** The schema-locked tailoring prompt: system rules (CLAUDE.md + Master_CV.md + locked skeleton) and the job. */
 function tailorPrompts(job: TailorJob) {
   const claudeMd = fs.readFileSync(path.join(CV_DIR, "CLAUDE.md"), "utf8");
   const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
-  const system = SYSTEM(claudeMd, masterCv, readUserConfig());
+  const system = SYSTEM(claudeMd, masterCv, readUserConfig(), job.lang ?? DEFAULT_LANG);
   const prompt = `Company: ${job.company}\nRole title: ${job.title}\n\nJob description (cleaned page text):\n<job_description>\n${job.jobText}\n</job_description>`;
   return { system, prompt, masterCv };
 }
@@ -141,7 +153,7 @@ export function manualTailorPrompt(job: TailorJob): string {
 }
 
 /** Manual mode: turn a pasted AI reply into the CV (with or without the <cv> tags) and run the same zero-token checks. */
-export function finishManualCv(reply: string): TailorResult {
+export function finishManualCv(reply: string, lang: Lang = DEFAULT_LANG): TailorResult {
   const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
   // Chats wrap the CV in different ways: <cv> tags (as asked), a ```markdown fence, or chatter before the "# Name" line.
   const text = stripAnalysis(reply); // the pasted reply may include the <analysis> notes
@@ -152,14 +164,15 @@ export function finishManualCv(reply: string): TailorResult {
   if (heading > 0) body = body.slice(heading);
   const cvMarkdown = extractCv(`<cv>${body}</cv>`);
   if (cvMarkdown.trim().length < 200) throw new Error("That reply looks too short to be a full CV. Copy the AI's entire answer and paste it again.");
-  return { cvMarkdown, validation: { ...validateTailoredCv(masterCv, cvMarkdown), repaired: false } };
+  return { cvMarkdown, validation: { ...validateTailoredCv(masterCv, cvMarkdown, { translated: lang !== "en" }), repaired: false } };
 }
 
 export async function tailorCv(job: TailorJob): Promise<TailorResult> {
   const { system, prompt, masterCv } = tailorPrompts(job);
 
+  const translated = (job.lang ?? DEFAULT_LANG) !== "en";
   const first = extractCv(await llmText({ system, prompt, maxTokens: 64000, effort: "high" }));
-  const check = validateTailoredCv(masterCv, first);
+  const check = validateTailoredCv(masterCv, first, { translated });
   if (check.ok) return { cvMarkdown: first, validation: { ...check, repaired: false } };
 
   const repairPrompt = `${prompt}
@@ -174,7 +187,7 @@ ${first}
 Return the corrected, complete CV. Fix exactly these problems and keep everything else as it was. Reply with the CV inside <cv>...</cv> and nothing else.`;
   try {
     const second = extractCv(await llmText({ system, prompt: repairPrompt, maxTokens: 64000, effort: "high" }));
-    const recheck = validateTailoredCv(masterCv, second);
+    const recheck = validateTailoredCv(masterCv, second, { translated });
     // Keep whichever draft has fewer problems.
     return recheck.violations.length <= check.violations.length
       ? { cvMarkdown: second, validation: { ...recheck, repaired: true } }

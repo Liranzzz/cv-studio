@@ -8,6 +8,7 @@ import { saveJobDescription } from "@/lib/server/jobText";
 import { track } from "@/lib/server/telemetry";
 import { cvFileName, tailorCv } from "@/lib/server/tailor";
 import { aiMode } from "@/lib/server/llm";
+import { readUserConfig } from "@/lib/server/userConfig";
 import { MANUAL_CV_PLACEHOLDER } from "@/lib/types";
 
 // Hosted (serverless) deployments: allow up to 5 minutes for a full tailoring. Local `next dev` has no route time limit.
@@ -27,7 +28,8 @@ export async function POST(req: Request) {
 
   const manual = aiMode() === "manual";
   try {
-    const tailored = manual ? null : await tailorCv({ company, title, jobText: raw.raw_text });
+    const lang = readUserConfig().cv_language; // Triage uses the Settings default; CV Studio can regenerate in another language
+    const tailored = manual ? null : await tailorCv({ company, title, jobText: raw.raw_text, lang });
 
     // Re-applications reuse the company's existing folder; new companies get a clean new one.
     const existing = findFolderForCompany(company, listCompanyFolders());
@@ -61,7 +63,7 @@ export async function POST(req: Request) {
     fs.writeFileSync(mdPath, cvMarkdown);
     const { pages } = await renderPdf(mdPath);
 
-    const extras = await generateExtras(folder, cvFile, { coverLetter, outreachNote });
+    const extras = await generateExtras(folder, cvFile, { coverLetter, outreachNote }, lang);
     track("cv_generated", { regenerate: false, has_cover_letter: extras.generated.includes("cover"), has_outreach_note: extras.generated.includes("note") });
     return Response.json({ ok: true, folder, cvFile, pages, validation, ...extras });
   } catch (e) {
