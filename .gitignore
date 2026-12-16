@@ -18,6 +18,7 @@
 !/interview_prep/
 !/dashboard/
 !/recorder/
+!/.github/
 
 # Explicit personal files (also covered by the allow-list above)
 user_config.json

@@ -1,0 +1,48 @@
+name: Build CV Studio Recorder (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "recorder/**"
+      - ".github/workflows/build-recorder-win.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-recorder-win-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: recorder/src-tauri -> target
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@^2
+
+      - name: Build and publish installers (.msi + .exe)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: recorder
+          tauriScript: tauri
+          args: --bundles msi,nsis
+          tagName: recorder-win-v__VERSION__
+          releaseName: "CV Studio Recorder Windows v__VERSION__"
+          releaseBody: "Windows installers for CV Studio Recorder. Download the .msi or the -setup.exe below."
+          releaseDraft: false
+          prerelease: false

@@ -14,6 +14,10 @@ Tauri v2: Rust backend in `src-tauri/`, one plain `ui/index.html` (no Node, no b
 - Recordings are written to the app's local data folder under `Recordings/` and deleted only after a successful upload. A recording left from a failed upload or crash is offered for **Retry Upload** at next launch.
 - `cvstudio-recorder://start?company=…&jobId=…` (CV Studio's "Open the recorder" link) opens the popover with the fields filled in (installed builds only).
 
+## Download (Windows)
+
+No build needed: grab the latest **CV Studio Recorder Windows v…** release from [GitHub Releases](https://github.com/Liranzzz/cv-studio/releases) and run either the `.msi` or the `-setup.exe`. Every push that touches `recorder/` rebuilds the installers (via `.github/workflows/build-recorder-win.yml`; it can also be run by hand from the Actions tab). The release tag comes from `version` in `src-tauri/tauri.conf.json`, so bump it to publish a new release instead of updating the existing one. The installers aren't code-signed, so Windows SmartScreen may warn on first run ("More info" → "Run anyway").
+
 ## Prerequisites
 
 - **Rust** 1.85+ (`rustup` from https://rustup.rs, or `brew install rust`)
