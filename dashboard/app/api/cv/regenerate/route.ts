@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CV_FILE_RE, pinCooldownClock, safeFileInFolder } from "@/lib/server/folders";
-import { aiMode } from "@/lib/server/llm";
+import { aiMode, aiSettings } from "@/lib/server/llm";
 import { generateExtras } from "@/lib/server/docs";
 import { findJobForFolder, saveJobDescription } from "@/lib/server/jobText";
 import { renderPdf } from "@/lib/server/pdf";
@@ -73,7 +73,7 @@ export async function POST(req: Request) {
     const { pages } = await renderPdf(mdPath);
 
     const extras = await generateExtras(folder, outFile, { coverLetter, outreachNote }, lang);
-    track("cv_generated", { regenerate: true, has_cover_letter: extras.generated.includes("cover"), has_outreach_note: extras.generated.includes("note") });
+    track("cv_generated", { regenerate: true, has_cover_letter: extras.generated.includes("cover"), has_outreach_note: extras.generated.includes("note"), lang, provider: aiSettings().provider });
     return Response.json({ ok: true, cvFile: outFile, pages, jdSource: pasted ? "pasted" : found!.source, validation, ...extras });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 500 });

@@ -3,11 +3,15 @@ import { PrepValidationError, buildPrep, generatePrep, interviewPrepPrompt, pars
 import { aiMode } from "@/lib/server/llm";
 import { readUserConfig } from "@/lib/server/userConfig";
 import { toLang } from "@/lib/languages";
+import { INTERVIEWER_NOTE_MAX, isInterviewStage } from "@/lib/interviewStages";
+import { track } from "@/lib/server/telemetry";
 
 /**
  * Interview Prep workspace for one company folder.
  * GET  ?folder=<name>[&download=1]         -> the built <folder>/interview_prep.html, to open in a new browser tab (or save)
- * POST {folderName, company?, lang?}       -> generates it (lang: CV Studio's choice, else Settings' prep_language) with the configured AI provider; in Manual mode returns {manual, prompt}
+ * POST {folderName, company?, lang?, interviewStage?, interviewerContext?}
+ *                                          -> generates it (lang: CV Studio's choice, else Settings' prep_language;
+ *                                             interviewStage: hr | hiring_manager | professional | executive; interviewerContext: a short note) with the configured AI provider; in Manual mode returns {manual, prompt}
  * POST {folderName, company?, manualJson}  -> builds it from the JSON pasted back from any AI chat (no AI call)
  */
 
@@ -40,17 +44,25 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { folderName, company, manualJson, lang: rawLang } = await req.json().catch(() => ({}));
+  const { folderName, company, manualJson, lang: rawLang, interviewStage, interviewerContext } = await req.json().catch(() => ({}));
   const lang = toLang(rawLang, readUserConfig().prep_language);
+  const focus = {
+    stage: isInterviewStage(interviewStage) ? interviewStage : undefined,
+    interviewerNote: typeof interviewerContext === "string" ? interviewerContext.slice(0, INTERVIEWER_NOTE_MAX) : undefined,
+  };
+  // Telemetry: only the language and the stage id, never the interviewer note.
+  const pulse = (manual: boolean) => track("prep_generated", { lang, interview_stage: focus.stage ?? "general", manual, has_interviewer_note: Boolean(focus.interviewerNote?.trim()) });
   try {
     if (typeof folderName !== "string" || !folderName) throw new Error("Missing folderName.");
     const name = typeof company === "string" ? company : undefined;
     if (typeof manualJson === "string" && manualJson.trim()) {
       const { warnings } = await buildPrep(folderName, parsePrepJson(manualJson), lang);
+      pulse(true);
       return Response.json({ ok: true, warnings });
     }
-    if (aiMode() === "manual") return Response.json({ manual: true, prompt: interviewPrepPrompt(folderName, name, lang) });
-    const { warnings } = await generatePrep(folderName, name, lang);
+    if (aiMode() === "manual") return Response.json({ manual: true, prompt: interviewPrepPrompt(folderName, name, lang, focus) });
+    const { warnings } = await generatePrep(folderName, name, lang, focus);
+    pulse(false);
     return Response.json({ ok: true, warnings });
   } catch (e) {
     const problems = e instanceof PrepValidationError ? e.problems : undefined;

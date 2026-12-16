@@ -464,6 +464,8 @@ export default function Home() {
 function CopyLinkedIn({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return (
+    // The tooltip opens on hover and on keyboard focus (group-focus-within); a disabled button still shows it via the wrapper.
+    <span className="group relative inline-flex">
     <button
       onClick={() =>
         navigator.clipboard.writeText(url).then(() => {
@@ -472,7 +474,7 @@ function CopyLinkedIn({ url }: { url: string }) {
         })
       }
       disabled={!url}
-      title={copied ? "Copied! ✓" : url ? `Copy ${url}` : "Add your LinkedIn URL in Settings"}
+      aria-describedby="copy-linkedin-tip"
       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-medium shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${
         copied ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
       }`}
@@ -488,5 +490,14 @@ function CopyLinkedIn({ url }: { url: string }) {
         </>
       )}
     </button>
+    <span
+      id="copy-linkedin-tip"
+      role="tooltip"
+      className="pointer-events-none invisible absolute right-0 top-full z-50 mt-2 w-72 rounded-lg bg-slate-900 px-3 py-2.5 text-left text-xs leading-relaxed text-slate-100 opacity-0 shadow-lg transition group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+    >
+      Because every job application form asks for your LinkedIn URL — and opening LinkedIn, going to your profile, and copying the link every single time gets old fast.
+      <span className="mt-1.5 block truncate font-mono text-[11px] text-slate-400">{copied ? "Copied! ✓" : url || "Add your LinkedIn URL in Settings first."}</span>
+    </span>
+    </span>
   );
 }

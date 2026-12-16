@@ -5,6 +5,13 @@ import { Check, ClipboardCopy, FolderOpen, Info, Loader2, MonitorSmartphone, Ref
 import { Button, LinkButton, api } from "./ui";
 import { LangSelect } from "./LangSelect";
 import { langName, type Lang } from "@/lib/languages";
+import { INTERVIEWER_NOTE_MAX, INTERVIEW_STAGES, type InterviewStage } from "@/lib/interviewStages";
+
+/** Which round the prep is built for (none = the general hiring-manager + recruiter brief) and an optional interviewer note. */
+export type PrepFocus = { stage: InterviewStage | null; note: string };
+export const NO_FOCUS: PrepFocus = { stage: null, note: "" };
+
+type GenerateOptions = { lang?: Lang; focus?: PrepFocus };
 
 type Result = { ok?: boolean; manual?: boolean; prompt?: string; warnings?: string[] };
 
@@ -23,7 +30,7 @@ const stamp = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 
 export function useInterviewPrep({ folder, company, prepAt, onChanged }: { folder: string; company: string; prepAt: string | null; onChanged: () => void }) {
   const [busy, setBusy] = useState<Record<string, true>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [manual, setManual] = useState<{ folder: string; company: string; prompt: string; lang?: Lang } | null>(null);
+  const [manual, setManual] = useState<{ folder: string; company: string; prompt: string; lang?: Lang; stage?: InterviewStage } | null>(null);
   // Flips to "ready" the moment a build succeeds, before the folder list reloads.
   const [built, setBuilt] = useState<Record<string, string>>({});
   const builtAt = built[folder] ?? null;
@@ -36,15 +43,20 @@ export function useInterviewPrep({ folder, company, prepAt, onChanged }: { folde
     window.open(prepUrl(f), "_blank", "noopener");
   };
 
-  /** `lang`: CV Studio's per-job choice; without it the server uses Settings' prep_language. */
-  async function generate(lang?: Lang) {
+  /**
+   * `lang`: CV Studio's per-job choice (else the server uses Settings' prep_language). `focus`: the interview stage and
+   * interviewer note; they shape the AI prompt and, in Manual mode, the prompt to copy.
+   */
+  async function generate({ lang, focus }: GenerateOptions = {}) {
+    const interviewStage = focus?.stage ?? undefined;
+    const interviewerContext = focus?.note.trim() || undefined;
     if (readyAt && !confirm("Regenerate Interview Prep? This will overwrite the existing file.")) return;
     const f = folder;
     setBusy((b) => ({ ...b, [f]: true }));
     setErrors(({ [f]: _, ...rest }) => rest);
     try {
-      const res = await api<Result>("/api/cv/interview-prep", { method: "POST", json: { folderName: f, company, lang } });
-      if (res.manual && res.prompt) setManual({ folder: f, company, prompt: res.prompt, lang });
+      const res = await api<Result>("/api/cv/interview-prep", { method: "POST", json: { folderName: f, company, lang, interviewStage, interviewerContext } });
+      if (res.manual && res.prompt) setManual({ folder: f, company, prompt: res.prompt, lang, stage: interviewStage });
       else done(f);
     } catch (e) {
       setErrors((x) => ({ ...x, [f]: (e as Error).message }));
@@ -59,6 +71,7 @@ export function useInterviewPrep({ folder, company, prepAt, onChanged }: { folde
       company={manual.company}
       prompt={manual.prompt}
       lang={manual.lang}
+      stage={manual.stage}
       onClose={() => setManual(null)}
       onBuilt={() => {
         setManual(null);
@@ -129,13 +142,16 @@ export function InterviewPrepButton({ folder, company, prepAt, onChanged, size =
 }
 
 /** CV Studio's "🎯 Interview Prep" view: a launch card, a progress state, or the ready workspace card. */
-export function InterviewPrepView({ prep, company, lang, onLangChange }: {
+export function InterviewPrepView({ prep, company, lang, onLangChange, focus, onFocusChange }: {
   prep: ReturnType<typeof useInterviewPrep>;
   company: string;
   lang: Lang; // this job's prep language (Settings' prep_language until changed here)
   onLangChange: (l: Lang) => void;
+  focus: PrepFocus; // this job's interview stage + interviewer note
+  onFocusChange: (f: PrepFocus) => void;
 }) {
   const { readyAt, busy } = prep;
+  const run = () => prep.generate({ lang, focus });
   const langPicker = <LangSelect value={lang} onChange={onLangChange} label="Interview Prep language" title={`Interview Prep language: ${langName(lang)} (independent of the CV language)`} />;
   return (
     <div className="flex h-full items-start justify-center overflow-y-auto p-6">
@@ -172,6 +188,7 @@ export function InterviewPrepView({ prep, company, lang, onLangChange }: {
               </a>
               <HudButton folder={prep.folder} />
             </div>
+            <FocusPicker focus={focus} onChange={onFocusChange} hint="Used the next time you regenerate." />
             <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
               <span className="font-mono" title={new Date(readyAt).toLocaleString()}>
                 {prep.filePath} · {stamp(readyAt)}
@@ -180,7 +197,7 @@ export function InterviewPrepView({ prep, company, lang, onLangChange }: {
                 <FolderOpen className="size-3.5" /> Reveal in Finder
               </Button>
               {langPicker}
-              <Button variant="ghost" size="sm" onClick={() => prep.generate(lang)} aria-label="Regenerate Interview Prep" title="Regenerate Interview Prep (overwrites the existing file)">
+              <Button variant="ghost" size="sm" onClick={run} aria-label="Regenerate Interview Prep" title="Regenerate Interview Prep (overwrites the existing file)">
                 <RefreshCw className="size-3.5" /> Regenerate
               </Button>
             </div>
@@ -197,11 +214,12 @@ export function InterviewPrepView({ prep, company, lang, onLangChange }: {
                 readiness checklist. One AI request.
               </p>
             </div>
+            <FocusPicker focus={focus} onChange={onFocusChange} />
             <div className="flex items-center justify-center gap-2">
             {langPicker}
             <button
               type="button"
-              onClick={() => prep.generate(lang)}
+              onClick={run}
               className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
             >
               Generate Interview Prep 🎯
@@ -215,6 +233,53 @@ export function InterviewPrepView({ prep, company, lang, onLangChange }: {
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Interview focus: four preset rounds as pills (click again to clear = the general brief) plus an optional note about
+ * the interviewer. Both feed the AI prompt (and the Manual-mode prompt).
+ */
+function FocusPicker({ focus, onChange, hint }: { focus: PrepFocus; onChange: (f: PrepFocus) => void; hint?: string }) {
+  const selected = INTERVIEW_STAGES.find((s) => s.id === focus.stage);
+  return (
+    <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-left ring-1 ring-slate-200">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500" id="focus-label">
+          Interview focus
+        </p>
+        <p className="text-[11px] text-slate-400">{hint ?? "Optional"}</p>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-labelledby="focus-label">
+        {INTERVIEW_STAGES.map((st) => {
+          const on = focus.stage === st.id;
+          return (
+            <button
+              key={st.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              title={st.blurb}
+              onClick={() => onChange({ ...focus, stage: on ? null : st.id })}
+              className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset transition ${
+                on ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-600 ring-slate-300 hover:bg-indigo-50 hover:text-indigo-700"
+              }`}
+            >
+              {st.label}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-slate-500">{selected ? selected.blurb : "No round picked: a general brief covering the recruiter screen and the hiring manager."}</p>
+      <input
+        value={focus.note}
+        onChange={(e) => onChange({ ...focus, note: e.target.value })}
+        maxLength={INTERVIEWER_NOTE_MAX}
+        placeholder="Interviewer / focus note (optional), e.g. “VP R&D — focus on AI evaluation” or “Rom — Co-founder”"
+        aria-label="Interviewer or focus note"
+        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-400"
+      />
     </div>
   );
 }
@@ -279,7 +344,15 @@ function HudButton({ folder }: { folder: string }) {
   );
 }
 
-function ManualPrepDialog({ folder, company, prompt, lang, onClose, onBuilt }: { folder: string; company: string; prompt: string; lang?: Lang; onClose: () => void; onBuilt: () => void }) {
+function ManualPrepDialog({ folder, company, prompt, lang, stage, onClose, onBuilt }: {
+  folder: string;
+  company: string;
+  prompt: string;
+  lang?: Lang;
+  stage?: InterviewStage;
+  onClose: () => void;
+  onBuilt: () => void;
+}) {
   const [reply, setReply] = useState("");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -292,7 +365,7 @@ function ManualPrepDialog({ folder, company, prompt, lang, onClose, onBuilt }: {
       const res = await fetch("/api/cv/interview-prep", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folderName: folder, company, manualJson: reply, lang }),
+        body: JSON.stringify({ folderName: folder, company, manualJson: reply, lang, interviewStage: stage }),
       });
       const d = await res.json();
       if (!res.ok) throw Object.assign(new Error(d.error ?? res.statusText), { problems: d.problems as string[] | undefined });

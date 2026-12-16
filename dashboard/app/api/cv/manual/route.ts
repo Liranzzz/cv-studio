@@ -45,7 +45,7 @@ export async function POST(req: Request) {
     pinCooldownClock(folder);
     fs.writeFileSync(mdPath, cvMarkdown);
     const { pages } = await renderPdf(mdPath);
-    track("cv_generated", { regenerate: false, manual: true, has_cover_letter: false, has_outreach_note: false });
+    track("cv_generated", { regenerate: false, manual: true, has_cover_letter: false, has_outreach_note: false, lang: toLang(lang, readUserConfig().cv_language) });
     return Response.json({ ok: true, cvFile: outFile, pages, validation });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 400 });

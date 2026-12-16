@@ -1366,34 +1366,68 @@ function VoiceSection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   );
 }
 
+/** Shown before the anonymous pulse is turned off: keeping it on is the default (primary) choice, turning off is one click. */
+function PulseOffDialog({ onKeep, onTurnOff }: { onKeep: () => void; onTurnOff: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onKeep();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onKeep]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && onKeep()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="pulse-off-title" aria-describedby="pulse-off-body" className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl ring-1 ring-slate-200">
+        <h3 id="pulse-off-title" className="text-lg font-semibold text-slate-900">
+          Promise: zero personal data 🤞
+        </h3>
+        <p id="pulse-off-body" className="text-sm leading-relaxed text-slate-600">
+          Totally fair — your privacy comes first. Just so you know, CV Studio never sees your CVs, names, emails, or which companies you apply to. It’s literally just a tiny
+          counter (+1 CV generated) so I know if people are actually using this and what to improve next.
+        </p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" onClick={onTurnOff}>
+            Turn off anyway
+          </Button>
+          <Button autoFocus variant="primary" onClick={onKeep}>
+            Keep anonymous pulse on 💚
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ---------- 8. Privacy & feedback ----------
 function PrivacySection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   const [on, setOn] = useState(s.config.telemetry_enabled);
+  const [confirmOff, setConfirmOff] = useState(false); // the "Promise: zero personal data" dialog
   const [repo, setRepo] = useState(s.config.feedback_repo_url);
   const { busy, msg, run } = useAction();
+  const savePulse = (next: boolean) => {
+    setOn(next);
+    run("save", async () => {
+      await api("/api/settings", { method: "PUT", json: { telemetry_enabled: next } });
+      onSaved();
+    });
+  };
   return (
     <Section id="settings-privacy" title="Privacy & Feedback" defaultOpen={false}>
       <label className="flex items-start gap-2 text-sm">
         <input
           type="checkbox"
           checked={on}
-          onChange={(e) => {
-            setOn(e.target.checked);
-            run("save", async () => {
-              await api("/api/settings", { method: "PUT", json: { telemetry_enabled: e.target.checked } });
-              onSaved();
-            });
-          }}
+          onChange={(e) => (e.target.checked ? savePulse(true) : setConfirmOff(true))}
           className="mt-0.5 size-4 accent-sky-700"
         />
         <span>
           <span className="font-medium text-slate-800">Share anonymous usage pulse (event counts only — zero personal data)</span>
           <span className="block text-xs text-slate-500">
-            Sends only a random install ID, the event name (CV generated, application marked applied, Gmail synced, source added), the app version and OS. Never names, emails, CVs,
-            company names or URLs. Nothing is sent unless a telemetry endpoint is configured.
+            On by default. Sends only a random install ID, the event name (app started, scan completed, CV generated, application marked applied, interview prep generated, Gmail
+            synced), the app version, the OS and non-identifying details such as the AI provider type, language codes and interview stage. Never names, emails, CVs, job
+            descriptions, company names, URLs or notes.
           </span>
         </span>
       </label>
+      {confirmOff && <PulseOffDialog onKeep={() => setConfirmOff(false)} onTurnOff={() => (setConfirmOff(false), savePulse(false))} />}
       <Field label="Feedback repository (GitHub)" hint="Where the Feedback / Suggest Idea 💬 link opens a new issue.">
         <div className="flex gap-2">
           <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/owner/repo" className={input} />

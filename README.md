@@ -19,7 +19,7 @@ The dashboard is organized into **4 tabs**:
 * **Fact-Locked Tailoring:** Adapts your resume to a specific job description using **only** the roles, dates, and metrics in your `Master_CV.md` — never inventing experience.
 * **Clean ATS PDFs:** Exports crisp, reverse-chronological PDFs with 1-2 bolded quantified achievements per bullet.
 * **Optional Extras (Off by Default):** Check a box only when you want to generate a formal **Cover Letter** or a short 3-4 sentence **Personal Outreach Note** (for LinkedIn DM / recruiter email).
-* **Interview Prep:** One click builds `<Company>/interview_prep.html`, an offline interactive workspace (stories, likely questions, gaps, readiness checklist) aligned with the exact CV you sent. Mac users can also send it to the **InterviewHUD** companion (see below).
+* **Interview Prep:** One click builds `<Company>/interview_prep.html`, an offline interactive workspace (stories, likely questions, gaps, readiness checklist) aligned with the exact CV you sent. Pick the **Interview focus** first — `HR / Recruiter Screen`, `Hiring Manager / Intro`, `Professional / Deep-Dive` or `Executive / VP / Founder` — and optionally describe the interviewer (e.g. "VP R&D — focus on AI evaluation"): the stories, questions, emergency card and terms are rebuilt for that round. Mac users can also send it to the **InterviewHUD** companion (see below).
 
 ### 3. Applied Radar (Pipeline & Cooldown Tracker)
 * **Draft vs. Applied Protection:** Generating a CV saves a **Draft** first so you never accidentally lock yourself out of a company before submitting. Once you mark a role **Applied**, a **180-day cooldown** prevents duplicate applications.
@@ -109,5 +109,6 @@ To start the dashboard any time later:
 ## 6. Privacy, Cost & License
 
 * **100% Local & Git-Ignored Personal Data:** `Master_CV.md`, `CLAUDE.md`, `user_config.json`, `dashboard/.env.local`, and all `<Company>/` folders stay strictly on your disk and are excluded from Git.
+* **Anonymous usage pulse (on by default, one click to turn off):** CV Studio counts a few events (app started, scan completed, CV generated, application marked applied, interview prep generated, Gmail synced) with a random install ID, the app version, the OS and non-identifying details (AI provider type, language codes, interview stage). It never sends names, emails, CVs, job descriptions, company names, URLs or notes, and never blocks the app (2-second timeout, silent failure). Turn it off in **Settings → Privacy & Feedback**, or set `"telemetry_enabled": false` in `user_config.json`.
 * **Cost:** Free & Open Source (**MIT License**). You pay $0 in Manual/Ollama/Free-Tier modes, or pennies per CV if using paid API keys.
 * **Feedback & Ideas:** Click **Feedback & Ideas** in the app header/footer or open an issue on [GitHub Issues](https://github.com/Liranzzz/cv-studio/issues).

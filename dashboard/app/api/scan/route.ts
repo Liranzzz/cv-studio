@@ -4,6 +4,7 @@ import { CV_DIR } from "@/lib/server/folders";
 import { envWithLocal } from "@/lib/server/envLocal";
 import { currentScan, setCurrentScan } from "@/lib/server/scan";
 import { pythonBin } from "@/lib/server/python";
+import { track } from "@/lib/server/telemetry";
 
 /** Runs fetch_jobs.py (one scan at a time) and streams its output to the browser as plain text. */
 export async function POST() {
@@ -35,6 +36,7 @@ export async function POST() {
       });
       proc.on("close", (code, signal) => {
         setCurrentScan(null);
+        if (code === 0 || signal) track("scan_completed", { stopped: Boolean(signal) });
         send(signal ? `\n[scan stopped (${signal})]\n` : `\n[scan exited with code ${code}]\n`);
         close();
       });

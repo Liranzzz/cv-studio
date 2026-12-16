@@ -7,7 +7,7 @@ import { generateExtras } from "@/lib/server/docs";
 import { saveJobDescription } from "@/lib/server/jobText";
 import { track } from "@/lib/server/telemetry";
 import { cvFileName, tailorCv } from "@/lib/server/tailor";
-import { aiMode } from "@/lib/server/llm";
+import { aiMode, aiSettings } from "@/lib/server/llm";
 import { readUserConfig } from "@/lib/server/userConfig";
 import { MANUAL_CV_PLACEHOLDER } from "@/lib/types";
 
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
       if (!fs.existsSync(mdPath)) {
         fs.writeFileSync(mdPath, `${MANUAL_CV_PLACEHOLDER}\n<!-- In CV Studio: "Copy Full Tailoring Prompt", paste it into any AI chat, then paste the reply back. -->\n`);
       }
-      track("cv_generated", { regenerate: false, manual: true, has_cover_letter: false, has_outreach_note: false });
+      track("cv_generated", { regenerate: false, manual: true, has_cover_letter: false, has_outreach_note: false, lang });
       return Response.json({ ok: true, manual: true, folder, cvFile, pages: null, validation: null, generated: [], errors: [] });
     }
 
@@ -64,7 +64,7 @@ export async function POST(req: Request) {
     const { pages } = await renderPdf(mdPath);
 
     const extras = await generateExtras(folder, cvFile, { coverLetter, outreachNote }, lang);
-    track("cv_generated", { regenerate: false, has_cover_letter: extras.generated.includes("cover"), has_outreach_note: extras.generated.includes("note") });
+    track("cv_generated", { regenerate: false, has_cover_letter: extras.generated.includes("cover"), has_outreach_note: extras.generated.includes("note"), lang, provider: aiSettings().provider });
     return Response.json({ ok: true, folder, cvFile, pages, validation, ...extras });
   } catch (e) {
     console.error("[/api/generate]", e); // the full error (stack, API status) in the terminal running the dashboard

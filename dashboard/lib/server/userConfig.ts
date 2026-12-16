@@ -48,7 +48,7 @@ export type UserConfig = {
 
 const DEFAULTS: Omit<UserConfig, "job_sources" | "target_roles" | "negative_keywords" | "excluded_companies"> = {
   install_id: "",
-  telemetry_enabled: false, // opt-in
+  telemetry_enabled: true, // anonymous pulse, on for new installs; Settings → Privacy & Feedback turns it off
   telemetry_webhook_url: "",
   feedback_repo_url: "",
   full_name: "",

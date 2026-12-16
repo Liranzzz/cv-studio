@@ -10,6 +10,30 @@ import { pythonBin } from "./python";
 import { MASTER_CV_PATH } from "./settings";
 import { candidateName, readUserConfig } from "./userConfig";
 import { DEFAULT_LANG, isRtl, langName, type Lang } from "../languages";
+import { INTERVIEWER_NOTE_MAX, INTERVIEW_STAGES, type InterviewStage } from "../interviewStages";
+
+/** How each round reshapes the whole workspace (meta.sub, emergency card, tiles/cards and their order, questions, checklist, terms). */
+const STAGE_FOCUS: Record<InterviewStage, string> = {
+  hr: `HR / recruiter screen. Build the deck around: a crisp 60-90 second career narrative; why this move and why now (an honest, positive reason for leaving); motivation and why this company; culture, collaboration and working style; compensation expectations, notice period and logistics (how to answer without anchoring low or dodging); handling red flags (gaps, short tenures, domain switches). Keep technical depth light: terms only for words a recruiter may use. Questions to ask: the process and next steps, the team, what success looks like in the first months.`,
+  hiring_manager: `Hiring manager / intro round. Balance high-level impact with ownership: 2-3 flagship stories of product or role ownership with outcomes; how the candidate would approach this role's strategy and first 90 days; why this company and the domain fit; leadership, influence without authority and stakeholder management. Questions to ask: thoughtful discovery questions for the manager (team challenges, current priorities, how they measure success, how decisions get made).`,
+  professional: `Professional / deep-dive round with a practitioner or peer. Go deep: concrete execution and methodology ("how did you actually build or solve X?"); architecture, workflow and system trade-offs, including the alternatives rejected and why; metrics, experiments, failures and what changed afterwards. Prepare layered answers (the headline, then two levels deeper) for probing follow-ups, and fill terms richly with the domain and technical vocabulary this round will use. Questions to ask: their stack and workflow, quality bar, current hardest problems.`,
+  executive: `Executive / VP / founder round. Elevate everything: strategic business outcomes and ROI first, 0→1 bets and how they were chosen, cross-org alignment and decisions under uncertainty, a point of view on the market and competition (labeled as hypothesis). Answers lead with the business result in one sentence, then the proof. Questions to ask: sharp company-level questions (strategy, biggest bets and risks, what would make this hire a clear win in a year).`,
+};
+
+/** The round section of the prompt: the chosen stage (or the original generic assumption) plus the interviewer note. */
+function roundRules(stage?: InterviewStage, note?: string) {
+  const who = note?.replace(/\s+/g, " ").trim().slice(0, INTERVIEWER_NOTE_MAX);
+  const label = stage ? INTERVIEW_STAGES.find((s) => s.id === stage)!.label : null;
+  const round = stage
+    ? `- The round: ${STAGE_FOCUS[stage]} Adapt every part of the workspace to this round: meta.sub (name the round${who ? " and the interviewer" : ""}), the emergency card, which interview tiles and cards exist and their order, the questions card, the readiness checklist and the terms.`
+    : `- The round type is unknown. Assume a hiring-manager round that also covers the recruiter screen, and build the interviewer section from the role title as a clearly labeled hypothesis.`;
+  const person = who
+    ? `\n- The interviewer, as described by the candidate: "${who}". Tailor the framing, the examples you emphasize and the questions to this person and their role. Anything you infer about them beyond this note is a hypothesis (🔶).`
+    : stage
+      ? `\n- The interviewer is not named: build the interviewer section from the round and the role title as a clearly labeled hypothesis.`
+      : "";
+  return { rules: `${round}${person}\n- Keep the readiness-gate time generic.`, roundLine: label ?? "unknown (see above)", interviewerLine: who ? `${who} (as described by the candidate)` : "unknown (see above)" };
+}
 
 /**
  * Interview Prep workspace (bundled skill in ~/CV/interview_prep/): the AI writes ONE content JSON, and
@@ -56,8 +80,11 @@ function prepInputs(folder: string, companyOverride?: string) {
 }
 
 /** The full generation prompt (also what Manual mode copies into a web chat). */
-export function interviewPrepPrompt(folder: string, companyOverride?: string, lang: Lang = DEFAULT_LANG): string {
+export type PrepFocus = { stage?: InterviewStage; interviewerNote?: string };
+
+export function interviewPrepPrompt(folder: string, companyOverride?: string, lang: Lang = DEFAULT_LANG, focus: PrepFocus = {}): string {
   const L = langName(lang);
+  const round = roundRules(focus.stage, focus.interviewerNote);
   const x = prepInputs(folder, companyOverride);
   const cfg = readUserConfig();
   const name = candidateName(cfg);
@@ -69,7 +96,7 @@ export function interviewPrepPrompt(folder: string, companyOverride?: string, la
 How this run differs from the skill's workflow:
 - You cannot search the web or ask questions. Build everything from the material in this message, in one pass. Never stop to ask.
 - Company, product, stack and interviewer facts: only the job description below counts as verified. Anything else you know or infer about the company must be labeled as hypothesis (badge "hypothesis" or "mixed", 🔶), never presented as verified.
-- The round type and interviewer are unknown. Assume a hiring-manager round that also covers the recruiter screen, and build the interviewer section from the role title as a clearly labeled hypothesis. Keep the readiness-gate time generic.
+${round.rules}
 - Do not write files or run scripts: reply with the JSON only (the app runs build.py for you).
 
 Candidate facts are sacred:
@@ -112,8 +139,8 @@ ${x.masterCv.trim()}
 Company: ${x.company}
 Role: ${x.title}
 Application status: ${x.status}${x.appliedAt ? ` (applied ${x.appliedAt})` : ""}
-Round: unknown (see above)
-Interviewer: unknown (see above)
+Round: ${round.roundLine}
+Interviewer: ${round.interviewerLine}
 </interview>
 
 <job_description>
@@ -191,8 +218,8 @@ export async function buildPrep(folder: string, data: unknown, lang?: Lang): Pro
 const PREP_LLM = { maxTokens: 64000, effort: "medium" } as const;
 
 /** Provider mode: generate, build, and on validation errors run ONE corrective pass with the exact problems. */
-export async function generatePrep(folder: string, companyOverride?: string, lang: Lang = DEFAULT_LANG) {
-  const prompt = interviewPrepPrompt(folder, companyOverride, lang);
+export async function generatePrep(folder: string, companyOverride?: string, lang: Lang = DEFAULT_LANG, focus: PrepFocus = {}) {
+  const prompt = interviewPrepPrompt(folder, companyOverride, lang, focus);
   const first = await llmText({ prompt, ...PREP_LLM });
   try {
     return await buildPrep(folder, parsePrepJson(first), lang);

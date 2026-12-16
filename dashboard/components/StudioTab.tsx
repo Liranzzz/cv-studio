@@ -5,7 +5,7 @@ import { CheckCircle2, ChevronDown, ChevronUp, Download, FileText, FlaskConical,
 import { SPACE_NAMED_CV_RE, TRACKER_STATUSES, cvCheckNote, cvRoleLabel, isManualPlaceholder, type CompanyFolder, type TrackerStatus } from "@/lib/types";
 import { ManualAiPanel, manualDoneNote } from "./ManualAiPanel";
 import { Button, api, relativeTime } from "./ui";
-import { InterviewPrepView, useInterviewPrep } from "./InterviewPrepButton";
+import { InterviewPrepView, NO_FOCUS, useInterviewPrep, type PrepFocus } from "./InterviewPrepButton";
 import { DocPanel, ExtrasCheckboxes, NO_EXTRAS, type ExtraOptions } from "./DocPanel";
 import { LangSelect } from "./LangSelect";
 import { DEFAULT_LANG, langName, toLang, type Lang } from "@/lib/languages";
@@ -87,6 +87,9 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
   const prepLang = prepLangFor[folderKey] ?? langDefaults.prep;
   const setCvLang = (l: Lang) => setCvLangFor((m) => ({ ...m, [folderKey]: l }));
   const setPrepLang = (l: Lang) => setPrepLangFor((m) => ({ ...m, [folderKey]: l }));
+  const [focusFor, setFocusFor] = useState<Record<string, PrepFocus>>({}); // interview stage + interviewer note, per job
+  const prepFocus = focusFor[folderKey] ?? NO_FOCUS;
+  const setPrepFocus = (f: PrepFocus) => setFocusFor((m) => ({ ...m, [folderKey]: f }));
   const cvLangPicker = (
     <LangSelect value={cvLang} onChange={setCvLang} label="CV, cover letter & outreach language" title={`CV, cover letter & outreach note language: ${langName(cvLang)}`} />
   );
@@ -613,7 +616,7 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
 
       {current && (
         <div className={`min-h-0 rounded-xl bg-slate-50 ring-1 ring-slate-200 ${view === "prep" ? "block" : "hidden"}`} role="tabpanel" aria-label="Interview Prep">
-          <InterviewPrepView prep={prep} company={company} lang={prepLang} onLangChange={setPrepLang} />
+          <InterviewPrepView prep={prep} company={company} lang={prepLang} onLangChange={setPrepLang} focus={prepFocus} onFocusChange={setPrepFocus} />
         </div>
       )}
 

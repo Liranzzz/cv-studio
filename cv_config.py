@@ -42,7 +42,7 @@ BUILTIN_SOURCES = [
 
 DEFAULTS = {
     "install_id": "",
-    "telemetry_enabled": False,  # opt-in (Settings → onboarding checklist / Privacy & Feedback)
+    "telemetry_enabled": True,  # anonymous usage pulse, on by default (Settings → Privacy & Feedback turns it off)
     "telemetry_webhook_url": "",
     "feedback_repo_url": "",
     "full_name": "",

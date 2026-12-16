@@ -1,5 +1,5 @@
 {
-  "telemetry_enabled": false,
+  "telemetry_enabled": true,
   "telemetry_webhook_url": "",
   "feedback_repo_url": "https://github.com/Liranzzz/cv-studio",
   "full_name": "",

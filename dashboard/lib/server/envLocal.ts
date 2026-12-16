@@ -23,6 +23,7 @@ export const ENV_KEYS = [
   "EMAIL_ADDRESS",
   "EMAIL_APP_PASSWORD",
   "TELEMETRY_WEBHOOK_URL",
+  "POSTHOG_PUBLIC_KEY",
 ] as const;
 export type EnvKey = (typeof ENV_KEYS)[number];
 
