@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CV Studio Recorder</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; user-select: none; }
+  header { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  header i { width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; }
+  header i.on { background: #ef4444; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .3; } }
+  label { display: block; font-size: 11px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+  input { width: 100%; margin-top: 4px; padding: 7px 9px; font: inherit; border: 1px solid #cbd5e1; border-radius: 8px; outline: none; }
+  input:focus { border-color: #6366f1; box-shadow: 0 0 0 3px #e0e7ff; }
+  input:disabled { background: #f8fafc; color: #64748b; }
+  #timer { font: 600 28px/1 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; font-variant-numeric: tabular-nums; }
+  .meter { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; font-size: 11px; color: #64748b; }
+  .bar { height: 8px; border-radius: 4px; background: #f1f5f9; overflow: hidden; }
+  .bar b { display: block; height: 100%; width: 0; background: #22c55e; transition: width 80ms linear; }
+  button { width: 100%; padding: 10px; font: 600 13px/1 inherit; border: 0; border-radius: 8px; cursor: pointer; color: #fff; background: #4f46e5; }
+  button:hover { background: #4338ca; }
+  button.stop { background: #dc2626; }
+  button.stop:hover { background: #b91c1c; }
+  button.ghost { color: #4338ca; background: #eef2ff; }
+  button:disabled { opacity: .5; cursor: default; }
+  #msg { min-height: 18px; font-size: 12px; color: #64748b; }
+  #msg.err { color: #b91c1c; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <header><i id="dot"></i>CV Studio Recorder</header>
+  <div><label for="company">Company</label><input id="company" placeholder="e.g. Acme"></div>
+  <div><label for="job">Job (CV Studio folder)</label><input id="job" placeholder="optional"></div>
+  <div id="timer">00:00</div>
+  <div class="meter">Left (System)<div class="bar"><b id="l"></b></div></div>
+  <div class="meter">Right (Mic)<div class="bar"><b id="r"></b></div></div>
+  <button id="main">Start Recording</button>
+  <button id="retry" class="ghost" hidden>Retry Upload</button>
+  <div id="msg"></div>
+<script>
+  const invoke = window.__TAURI__.core.invoke;
+  const $ = (id) => document.getElementById(id);
+  const company = $("company"), job = $("job"), main = $("main"), retry = $("retry"), msg = $("msg");
+  let s = {}, seen = {}, local = "";
+
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmt = (ms) => { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600); return (h ? h + ":" : "") + pad(Math.floor(t / 60) % 60) + ":" + pad(t % 60); };
+  // dB-ish scale so speech is visible: -60 dB -> 0%, 0 dB -> 100%.
+  const pct = (peak) => Math.max(0, Math.min(100, (20 * Math.log10(peak || 1e-6) + 60) / 60 * 100));
+
+  // Only overwrite a field when the backend's value changed (e.g. CV Studio started a recording), never mid-typing.
+  function sync(input, key) {
+    const v = s.target[key];
+    if (v !== seen[key] && document.activeElement !== input) input.value = v;
+    seen[key] = v;
+  }
+
+  async function act(cmd, args) {
+    main.disabled = retry.disabled = true;
+    local = "";
+    try { await invoke(cmd, args); } catch (e) { local = String(e); }
+    await poll();
+  }
+
+  async function poll() {
+    try { s = await invoke("status"); } catch { return; }
+    sync(company, "company");
+    sync(job, "jobId");
+    company.disabled = job.disabled = s.recording;
+    $("dot").className = s.recording ? "on" : "";
+    $("timer").textContent = fmt(s.elapsedMs);
+    $("l").style.width = pct(s.levels[0]) + "%";
+    $("r").style.width = pct(s.levels[1]) + "%";
+    main.textContent = s.recording ? "Stop & Analyze" : "Start Recording";
+    main.className = s.recording ? "stop" : "";
+    main.disabled = s.uploading;
+    retry.hidden = !s.pending || s.recording;
+    retry.disabled = s.uploading;
+    const text = local || s.message;
+    msg.textContent = text;
+    // Backend info messages are these three; anything else is an error.
+    msg.className = text && !/^(Uploading|Sent|A previous)/.test(text) ? "err" : "";
+  }
+
+  main.onclick = () => s.recording ? act("stop") : act("start", { company: company.value.trim(), jobId: job.value.trim() });
+  retry.onclick = () => act("retry");
+  setInterval(poll, 120);
+  poll();
+</script>
+</body>
+</html>

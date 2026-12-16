@@ -17,6 +17,7 @@
 !/community_watchlists/
 !/interview_prep/
 !/dashboard/
+!/recorder/
 
 # Explicit personal files (also covered by the allow-list above)
 user_config.json

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>CV Studio Recorder records your side of the interview on the right channel.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>CV Studio Recorder records the call audio (the interviewer) on the left channel.</string>
+</dict>
+</plist>
