@@ -5,6 +5,9 @@ import { CheckCircle2, ChevronDown, Circle, Copy, Download, FlaskConical, Loader
 import { Badge, Button, api } from "./ui";
 import { STEP_TARGETS, type Onboarding } from "./SetupChecklist";
 import { LANGUAGES, toLang } from "@/lib/languages";
+import { detectProvider, recommendedModel } from "@/lib/aiKeys";
+import { ModelPicker } from "./ModelPicker";
+import { AiConnections } from "./AiRouting";
 
 // ---------- types mirrored from /api/settings ----------
 type JobSource = { id: string; type: string; name?: string; url?: string; slug?: string; uid?: string; collection_id?: string; enabled: boolean; builtin?: boolean; kind?: "builtin" | "custom" | "harvested" };
@@ -277,25 +280,45 @@ function AiSection({ s, onSaved, children }: { s: Settings; onSaved: () => void;
   const [key, setKey] = useState("");
   const [baseURL, setBaseURL] = useState(s.ai.baseURL);
   const { busy, msg, run } = useAction();
+  const [vaultVersion, setVaultVersion] = useState(0);
+  // Task routing can change the main (cv_tailoring) provider/model: follow the saved values.
+  useEffect(() => {
+    setProvider(s.ai.provider);
+    setModel(s.ai.model);
+    setBaseURL(s.ai.baseURL);
+  }, [s.ai.provider, s.ai.model, s.ai.baseURL]);
   const opt = s.ai.providers.find((p) => p.id === provider) ?? s.ai.providers[0];
   const sameProvider = provider === s.ai.provider;
   const savedKey = sameProvider && Boolean(s.ai.maskedKey);
   const isOllama = provider === "ollama";
   const payload = () => ({ provider, model, key, baseURL: opt.hasBaseUrl ? baseURL : undefined });
 
-  // Ollama: models already pulled on this machine ("Refresh Local Models").
-  const [local, setLocal] = useState<{ models: string[]; error: string | null; loading: boolean } | null>(null);
-  const refreshLocal = useCallback(async (url: string) => {
-    setLocal((l) => ({ models: l?.models ?? [], error: null, loading: true }));
-    const res = await fetch(`/api/settings/ai?ollama=${encodeURIComponent(url)}`);
-    const d = (await res.json().catch(() => ({}))) as { models?: string[]; error?: string };
-    setLocal({ models: d.models ?? [], error: res.ok ? null : (d.error ?? "Couldn't reach Ollama."), loading: false });
-    if (res.ok && d.models?.length) setModel((m) => (d.models!.includes(m) || d.models!.includes(`${m}:latest`) ? m : d.models![0]));
-  }, []);
-  useEffect(() => {
-    if (isOllama) refreshLocal(baseURL || opt.defaultBaseUrl);
-    // Only when switching to Ollama; the URL field has its own Refresh button.
-  }, [isOllama]);
+  const picker = (label = "Model") => (
+    <ModelPicker
+      provider={provider}
+      apiKey={key}
+      hasSavedKey={savedKey}
+      baseURL={opt.hasBaseUrl ? baseURL || opt.defaultBaseUrl : undefined}
+      value={model}
+      onChange={setModel}
+      fallback={opt.models}
+      className={input}
+      label={label}
+    />
+  );
+
+  // Pasting a key whose prefix belongs to another provider switches to that provider (the key is kept).
+  const [detected, setDetected] = useState<string | null>(null);
+  const onKey = (v: string) => {
+    setKey(v);
+    const d = detectProvider(v);
+    const next = d && d !== provider ? s.ai.providers.find((p) => p.id === d) : undefined;
+    if (!next || provider === "custom") return;
+    setProvider(next.id);
+    setModel(next.id === s.ai.provider ? s.ai.model : recommendedModel(next.id, next.models));
+    setBaseURL(next.id === s.ai.provider ? s.ai.baseURL : next.defaultBaseUrl);
+    setDetected(next.label.split(" (")[0]);
+  };
 
   const subtitle =
     s.ai.provider === "manual"
@@ -306,6 +329,11 @@ function AiSection({ s, onSaved, children }: { s: Settings; onSaved: () => void;
 
   return (
     <>
+    <AiConnections
+      version={vaultVersion}
+      onChanged={onSaved}
+      fallbackModels={Object.fromEntries(s.ai.providers.filter((p) => ["anthropic", "openai", "gemini", "ollama"].includes(p.id)).map((p) => [p.id, p.models]))}
+    />
     <Section id="ai-engine" title="AI Engine" subtitle={subtitle}>
       <div className="grid gap-3 md:grid-cols-2">
         <Field label="Provider">
@@ -314,10 +342,10 @@ function AiSection({ s, onSaved, children }: { s: Settings; onSaved: () => void;
             onChange={(e) => {
               const next = s.ai.providers.find((p) => p.id === e.target.value)!;
               setProvider(next.id);
-              setModel(next.id === s.ai.provider ? s.ai.model : (next.models[0] ?? ""));
+              setModel(next.id === s.ai.provider ? s.ai.model : recommendedModel(next.id, next.models));
               setBaseURL(next.id === s.ai.provider ? s.ai.baseURL : next.defaultBaseUrl);
               setKey("");
-              setLocal(null);
+              setDetected(null);
             }}
             className={input}
           >
@@ -352,42 +380,9 @@ function AiSection({ s, onSaved, children }: { s: Settings; onSaved: () => void;
         {opt.kind === "api" && isOllama && (
           <>
             <Field label="Ollama Server URL">
-              <div className="flex gap-2">
-                <input value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder={opt.defaultBaseUrl} className={input} />
-                <Button onClick={() => refreshLocal(baseURL || opt.defaultBaseUrl)} disabled={local?.loading} title="List the models already downloaded in Ollama">
-                  {local?.loading ? <Loader2 className="size-4 animate-spin" /> : null} Refresh Local Models 🔄
-                </Button>
-              </div>
+              <input value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder={opt.defaultBaseUrl} className={input} />
             </Field>
-            <Field
-              label="Local model"
-              hint={
-                local?.error
-                  ? local.error
-                  : local && !local.models.length && !local.loading
-                    ? `Ollama is running but has no models yet. Run \`ollama pull ${model || "llama3.2"}\` in Terminal.`
-                    : undefined
-              }
-            >
-              {local?.models.length ? (
-                <select value={model} onChange={(e) => setModel(e.target.value)} className={input}>
-                  {local.models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <>
-                  <input value={model} onChange={(e) => setModel(e.target.value)} list="models-ollama" placeholder="llama3.2" className={input} />
-                  <datalist id="models-ollama">
-                    {opt.models.map((m) => (
-                      <option key={m} value={m} />
-                    ))}
-                  </datalist>
-                </>
-              )}
-            </Field>
+            {picker("Local model")}
             <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900 ring-1 ring-sky-200 md:col-span-2">
               Runs 100% offline on your machine — no API key needed. Ensure Ollama is running locally.
             </p>
@@ -396,11 +391,7 @@ function AiSection({ s, onSaved, children }: { s: Settings; onSaved: () => void;
 
         {opt.kind === "api" && !isOllama && (
           <>
-            {provider === "custom" && (
-              <Field label="Model name" hint="The exact model name your endpoint expects.">
-                <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="e.g. deepseek-chat" className={input} />
-              </Field>
-            )}
+            {picker()}
             {opt.hasBaseUrl && (
               <Field label="Base URL" hint="Any OpenAI-compatible API: DeepSeek, Mistral, xAI, Together, LM Studio…">
                 <input value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder={opt.defaultBaseUrl || "https://api.example.com/v1"} className={input} />
@@ -411,12 +402,13 @@ function AiSection({ s, onSaved, children }: { s: Settings; onSaved: () => void;
                 label={opt.keyOptional ? "API key (if the endpoint needs one)" : "API key"}
                 hint={savedKey ? `Saved: ${s.ai.maskedKey}. Leave empty to keep it.` : "Stored only in dashboard/.env.local on this computer (git-ignored)."}
               >
-                <input value={key} onChange={(e) => setKey(e.target.value)} type="password" autoComplete="off" placeholder={savedKey ? "••••••••" : "Paste your API key"} className={input} />
+                <input value={key} onChange={(e) => onKey(e.target.value)} type="password" autoComplete="off" placeholder={savedKey ? "••••••••" : "Paste your API key"} className={input} />
                 {opt.keyUrl && (
                   <a href={opt.keyUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-sky-700 hover:underline">
                     Get a {opt.label.split(" (")[0]} key ↗
                   </a>
                 )}
+                {detected && <p className="mt-1 text-xs text-emerald-700">Detected a {detected} key, so the provider switched to {detected}.</p>}
               </Field>
             )}
           </>
@@ -444,6 +436,7 @@ function AiSection({ s, onSaved, children }: { s: Settings; onSaved: () => void;
               await api("/api/settings/ai", { method: "PUT", json: payload() });
               setKey("");
               onSaved();
+              setVaultVersion((v) => v + 1);
               return opt.kind === "manual" ? "Saved: Manual copy-paste mode. No AI calls will be made." : "Saved to dashboard/.env.local.";
             })
           }
@@ -454,26 +447,15 @@ function AiSection({ s, onSaved, children }: { s: Settings; onSaved: () => void;
       <Msg m={msg} />
     </Section>
     <Advanced>
-      {(opt.kind === "cli" || (opt.kind === "api" && !isOllama && provider !== "custom")) && (
-        <Field label="Model override" hint={opt.kind === "cli" ? "Leave on the CLI default, or pick a Claude Code model alias. Saved with the AI Engine's Save button." : "Leave the default or type any model this provider offers. Saved with the AI Engine's Save button."}>
-          {opt.kind === "cli" ? (
-            <select value={model} onChange={(e) => setModel(e.target.value)} className={input}>
-              {opt.models.map((m) => (
-                <option key={m} value={m}>
-                  {m || "CLI default"}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <>
-              <input value={model} onChange={(e) => setModel(e.target.value)} list={`models-${provider}`} className={input} />
-              <datalist id={`models-${provider}`}>
-                {opt.models.map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
-            </>
-          )}
+      {opt.kind === "cli" && (
+        <Field label="Model override" hint="Leave on the CLI default, or pick a Claude Code model alias. Saved with the AI Engine's Save button.">
+          <select value={model} onChange={(e) => setModel(e.target.value)} className={input}>
+            {opt.models.map((m) => (
+              <option key={m} value={m}>
+                {m || "CLI default"}
+              </option>
+            ))}
+          </select>
         </Field>
       )}
       {children}

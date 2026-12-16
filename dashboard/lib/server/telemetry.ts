@@ -10,7 +10,8 @@ export type TelemetryEvent =
   | "application_applied"
   | "prep_generated"
   | "gmail_synced"
-  | "job_source_added";
+  | "job_source_added"
+  | "interview_reviewed";
 type Meta = Record<string, string | number | boolean | null>;
 
 const APP_VERSION = process.env.npm_package_version ?? "0.1.0";

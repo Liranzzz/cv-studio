@@ -142,20 +142,34 @@ function isReady(r: Resolved) {
   return r.provider !== "custom" || Boolean(r.baseURL && r.model);
 }
 
-export function aiSettings() {
+/**
+ * Task-based routing. cv_tailoring (and every task without its own setting: Gmail classification, CV import…) uses
+ * AI_PROVIDER / AI_MODEL. interview_analysis (Interview Prep + Post-Interview Review) uses TASK_ANALYSIS_PROVIDER /
+ * TASK_ANALYSIS_MODEL when "Route tasks separately" is on (AI_ROUTE_TASKS=1) and that provider is ready; otherwise it
+ * falls back to the main provider, so a missing key never breaks a feature. Audio transcription is routed in
+ * interviewReview.ts (TASK_AUDIO_ENGINE).
+ */
+export type AiTask = "cv_tailoring" | "interview_analysis";
+
+export function aiSettings(task?: AiTask) {
   const env = fullEnv();
   const provider: Provider = isProvider(env.AI_PROVIDER) ? env.AI_PROVIDER : "anthropic";
-  const r = resolve(provider, env, env.AI_MODEL);
+  const main = resolve(provider, env, env.AI_MODEL);
+  let r = main;
+  if (task === "interview_analysis" && env.AI_ROUTE_TASKS === "1" && isProvider(env.TASK_ANALYSIS_PROVIDER)) {
+    const routed = resolve(env.TASK_ANALYSIS_PROVIDER, env, env.TASK_ANALYSIS_MODEL);
+    if (isReady(routed)) r = routed;
+  }
   // hasKey means "set up": the provider can be called (Ollama needs no key) or manual mode was chosen on purpose.
-  return { ...r, hasKey: isReady(r), label: spec(provider).label };
+  return { ...r, hasKey: isReady(r), label: spec(r.provider).label };
 }
 
 /**
  * "auto": generations call the provider. "manual": nothing is callable (manual mode chosen, or no key configured yet),
  * so CV generation prepares the folder + prompt for copy-paste instead of failing.
  */
-export function aiMode(): "auto" | "manual" {
-  const ai = aiSettings();
+export function aiMode(task?: AiTask): "auto" | "manual" {
+  const ai = aiSettings(task);
   return ai.provider !== "manual" && ai.hasKey ? "auto" : "manual";
 }
 
@@ -167,6 +181,7 @@ export type LlmRequest = {
   maxTokens?: number;
   effort?: "low" | "medium" | "high";
   schema?: Record<string, unknown>; // JSON schema -> the reply is JSON matching it
+  task?: AiTask; // which task's provider runs it (default: the main / cv_tailoring provider)
 };
 
 async function anthropicText(req: LlmRequest, model: string, key: string): Promise<string> {
@@ -298,7 +313,7 @@ function callProvider(req: LlmRequest, r: Resolved): Promise<string> {
 
 /** Plain-text completion with the configured provider. */
 export async function llmText(req: LlmRequest): Promise<string> {
-  return callProvider(req, aiSettings());
+  return callProvider(req, aiSettings(req.task));
 }
 
 /** JSON completion: enforced by the provider where it supports structured outputs, else parsed from the reply. */

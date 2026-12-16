@@ -9,6 +9,7 @@ import { SettingsTab, goToSection } from "@/components/SettingsTab";
 import { SetupChecklist, type Onboarding } from "@/components/SetupChecklist";
 import { SAMPLE_JOB } from "@/lib/sampleJob";
 import { StudioTab, type Selection } from "@/components/StudioTab";
+import { useReviewJobs } from "@/components/ReviewJobs";
 import { TriageTab, type GenState } from "@/components/TriageTab";
 import { NO_EXTRAS, type ExtraOptions } from "@/components/DocPanel";
 import { Button, LogoMark, api, relativeTime } from "@/components/ui";
@@ -192,7 +193,7 @@ export default function Home() {
     const company = folder.replace(/_/g, " ");
     if (before?.status === "Draft" && status !== "Draft") {
       showBanner({
-        text: `📨 ${company} marked ${status || "Applied"} on ${new Date().toISOString().slice(0, 10)} — moved to Applied & Cooldown Radar`,
+        text: `📨 ${company} marked ${status || "Applied"} on ${new Date().toISOString().slice(0, 10)} — still open here, and now tracked in Applied & Cooldown Radar`,
         action: { label: "View in Radar", run: () => setTab("radar") },
       });
     } else if (before?.status !== "Draft" && status === "Draft") {
@@ -203,6 +204,27 @@ export default function Home() {
       });
     }
   }
+
+  // Interview Review banner "Open →": switch to CV Studio on that company (StudioTab then opens its review view).
+  const { openRequest, queueImport, requestOpen } = useReviewJobs();
+  // Deep links (desktop recorder redirectUrl): /?tab=studio[&folder=<name>&view=review][&importId=<id>].
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.size) return;
+    const importId = q.get("importId");
+    const folder = q.get("folder");
+    if (q.get("tab") === "studio" || importId) setTab("studio");
+    if (importId) queueImport(importId);
+    else if (folder && q.get("view") === "review") requestOpen(folder);
+    window.history.replaceState(null, "", window.location.pathname); // a reload must not re-import
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!openRequest) return;
+    const f = folders.find((x) => x.name === openRequest.folder);
+    setTab("studio");
+    setSelection((sel) => (sel?.folder === openRequest.folder ? sel : { folder: openRequest.folder, cvFile: f?.cvFiles[0] ?? sel?.cvFile ?? "" }));
+  }, [openRequest, folders]);
 
   const openEditor = useCallback((folder: string, cvFile: string, manual = false) => {
     setSelection({ folder, cvFile, ...(manual ? { manual } : {}) });

@@ -4,13 +4,13 @@
  * CV Studio can override either one per job. Client-safe (no Node imports).
  */
 export const LANGUAGES = [
-  { code: "en", label: "English", name: "English" },
-  { code: "he", label: "עברית (Hebrew)", name: "Hebrew" },
-  { code: "de", label: "Deutsch (German)", name: "German" },
-  { code: "fr", label: "Français (French)", name: "French" },
-  { code: "es", label: "Español (Spanish)", name: "Spanish" },
-  { code: "nl", label: "Nederlands (Dutch)", name: "Dutch" },
-  { code: "pt", label: "Português (Portuguese)", name: "Portuguese" },
+  { code: "en", label: "English", name: "English", flag: "🇺🇸" },
+  { code: "he", label: "עברית (Hebrew)", name: "Hebrew", flag: "🇮🇱" },
+  { code: "de", label: "Deutsch (German)", name: "German", flag: "🇩🇪" },
+  { code: "fr", label: "Français (French)", name: "French", flag: "🇫🇷" },
+  { code: "es", label: "Español (Spanish)", name: "Spanish", flag: "🇪🇸" },
+  { code: "nl", label: "Nederlands (Dutch)", name: "Dutch", flag: "🇳🇱" },
+  { code: "pt", label: "Português (Portuguese)", name: "Portuguese", flag: "🇵🇹" },
 ] as const;
 
 export type Lang = (typeof LANGUAGES)[number]["code"];
@@ -26,6 +26,8 @@ export const toLang = (v: unknown, fallback: Lang = DEFAULT_LANG): Lang => (isLa
 export const langName = (l: Lang) => LANGUAGES.find((x) => x.code === l)!.name;
 
 export const isRtl = (l: Lang) => l === "he";
+
+export const langFlag = (l: Lang) => LANGUAGES.find((x) => x.code === l)!.flag;
 
 /**
  * The language rule every generator adds when the output is not English: natural target-language prose, standard

@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronUp, Download, FileText, FlaskConical, FolderOpen, Loader2, RefreshCw, Save } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Download, FileText, FlaskConical, FolderOpen, Loader2, RefreshCw, Save, X } from "lucide-react";
 import { SPACE_NAMED_CV_RE, TRACKER_STATUSES, cvCheckNote, cvRoleLabel, isManualPlaceholder, type CompanyFolder, type TrackerStatus } from "@/lib/types";
 import { ManualAiPanel, manualDoneNote } from "./ManualAiPanel";
 import { Button, api, relativeTime } from "./ui";
+import { InterviewReviewView } from "./InterviewReviewView";
+import { useReviewJobsOptional } from "./ReviewJobs";
 import { InterviewPrepView, NO_FOCUS, useInterviewPrep, type PrepFocus } from "./InterviewPrepButton";
 import { DocPanel, ExtrasCheckboxes, NO_EXTRAS, type ExtraOptions } from "./DocPanel";
 import { LangSelect } from "./LangSelect";
@@ -16,7 +18,8 @@ export type Selection = { folder: string; cvFile: string; manual?: boolean } | n
 const cvLabel = cvRoleLabel;
 
 /** The company workspace's three views (segmented control under the header). */
-type View = "cv" | "prep" | "docs";
+/** Lifecycle tabs of an open job: Resume & Cover → Outreach → Interview Prep → Interview Review. */
+type View = "cv" | "outreach" | "prep" | "review";
 
 export function StudioTab({ folders, selection, onSelect, onStatusChange, onFoldersChanged, onLoadSample, sampleBusy = false }: {
   folders: CompanyFolder[];
@@ -31,20 +34,26 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
   // Tab 2 is the Drafts stage of the funnel; submitted applications' CVs stay reachable in a collapsed group.
   const draftCvs = generated.filter((f) => f.status === "Draft");
   const appliedCvs = generated.filter((f) => f.status !== "Draft");
+  // Collapsed only on first load (a clean list); once opened, or once a submitted job is selected, it stays open.
   const [showApplied, setShowApplied] = useState(false);
   const current = folders.find((f) => f.name === selection?.folder) ?? null;
+  useEffect(() => {
+    if (current && current.status !== "Draft") setShowApplied(true);
+  }, [current?.name, current?.status]);
   const isDraft = current?.status === "Draft";
   // "Did you submit?" prompt: shown after Download PDF / Open Job Posting while the folder is still a Draft.
   const [askFor, setAskFor] = useState<string | null>(null);
   const promptAfter = () => {
     if (isDraft && current) setAskFor(current.name);
   };
+  // After "Mark as Applied" the job stays open (it used to jump to the next draft and vanish into the collapsed
+  // "Submitted applications" group); a compact next-steps bar points to Outreach / Interview Prep / Interview Review.
+  const [justApplied, setJustApplied] = useState<string | null>(null);
   const markApplied = async () => {
     if (!current) return;
     setAskFor(null);
-    const next = draftCvs.find((f) => f.name !== current.name);
-    await onStatusChange(current.name, "Applied"); // moves it to Applied & Cooldown Radar (the page shows a banner)
-    if (next) onSelect({ folder: next.name, cvFile: next.cvFiles[0] });
+    setJustApplied(current.name);
+    await onStatusChange(current.name, "Applied"); // also listed in Applied & Cooldown Radar (the page shows a banner)
   };
   const [markdown, setMarkdown] = useState("");
   const [saved, setSaved] = useState("");
@@ -68,6 +77,16 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
   const jdOpen = jd !== null && jd.folder === selection?.folder;
 
   const [view, setView] = useState<View>("cv");
+  // Floating banner "Open →": the page selects the folder; open its Interview Review view once it is current.
+  const reviewJobs = useReviewJobsOptional();
+  const openReq = reviewJobs?.openRequest;
+  useEffect(() => {
+    if (openReq && openReq.folder === selection?.folder) {
+      setView("review");
+      reviewJobs?.clearOpenRequest();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openReq, selection?.folder]);
   const [menuOpen, setMenuOpen] = useState(false); // "Actions ▾"
   const menuRef = useRef<HTMLDivElement>(null);
   const [docExists, setDocExists] = useState<{ cover: boolean; note: boolean }>({ cover: false, note: false });
@@ -101,11 +120,26 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
     onChanged: () => void onFoldersChanged(),
   });
 
-  // Each company opens on its Tailored CV view; its doc counts reload with the panels.
+  // Opening a job lands on the tab for its stage (every other tab stays one click away): drafts on Resume & Cover,
+  // Applied on Outreach, Interviewing on Interview Prep, closed ones (Rejected / Archived) on Interview Review when a
+  // review exists. Doc counts reload with the panels.
+  const [resumePane, setResumePane] = useState<"cv" | "cover">("cv");
+  const stageView = (f: CompanyFolder | null): View => {
+    if (!f || f.status === "Draft") return "cv";
+    if (f.status === "Interviewing") return "prep";
+    if (f.status === "Rejected" || f.status === "Archived") return (reviewJobs?.info[f.name]?.reviews.length ?? 0) > 0 ? "review" : "cv";
+    return "outreach"; // Applied (and legacy entries without a status)
+  };
   useEffect(() => {
-    setView("cv");
+    // Marking the open job Applied keeps the current tab (the CV stays in view); only a newly opened job jumps.
+    if (justApplied !== selection?.folder) {
+      setView(stageView(current));
+      setJustApplied(null); // the next-steps bar belongs to the job that was just marked
+    }
+    setResumePane("cv");
     setDocExists({ cover: false, note: false });
     setMenuOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection?.folder]);
 
   // The Actions menu closes on an outside click or Escape.
@@ -266,7 +300,6 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
     : "";
 
   const company = current?.name.replace(/_/g, " ") ?? "";
-  const appliedSelected = Boolean(current && current.status !== "Draft");
 
   const sampleButton = onLoadSample && (
     <Button variant="secondary" onClick={onLoadSample} disabled={sampleBusy} title="Adds a fictional job posting and tailors your Master CV to it (one AI request)">
@@ -308,27 +341,35 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
     );
   }
 
-  const docCount = Number(docExists.cover) + Number(docExists.note);
+  const ready = (title: string) => (
+    <span className="inline-flex size-4 items-center justify-center rounded-full bg-emerald-500 text-[10px] font-bold text-white" title={title} aria-label={title}>
+      ✓
+    </span>
+  );
+  const savedReviews = current ? (reviewJobs?.info[current.name]?.reviews ?? []) : [];
+  const completeReviews = savedReviews.filter((r) => r.report && (r.status ?? "complete") === "complete").length;
+  const reviewJob = current ? reviewJobs?.jobs[current.name] : undefined;
   const tabs: { id: View; label: string; badge: React.ReactNode }[] = [
-    { id: "cv", label: "📄 Tailored CV", badge: dirty ? <span className="size-1.5 rounded-full bg-amber-500" title="Unsaved edits" /> : null },
+    {
+      id: "cv",
+      label: "📄 Resume & Cover",
+      badge: dirty ? <span className="size-1.5 rounded-full bg-amber-500" title="Unsaved edits" /> : hasPdf ? ready(docExists.cover ? "CV PDF and cover letter ready" : "CV PDF ready") : null,
+    },
+    { id: "outreach", label: "✉️ Outreach", badge: docExists.note ? ready("Outreach note written") : null },
     {
       id: "prep",
       label: "🎯 Interview Prep",
-      badge: prep.busy ? (
-        <Loader2 className="size-3.5 animate-spin text-indigo-500" aria-label="Building" />
-      ) : prep.readyAt ? (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
-          <span className="size-1.5 rounded-full bg-emerald-500" /> Ready
-        </span>
-      ) : null,
+      badge: prep.busy ? <Loader2 className="size-3.5 animate-spin text-indigo-500" aria-label="Building" /> : prep.readyAt ? ready("Interview prep ready") : null,
     },
     {
-      id: "docs",
-      label: "✉️ Cover Letter & Outreach",
-      badge: docCount ? (
-        <span className="min-w-[1.25rem] rounded-full bg-slate-200 px-1.5 py-0.5 text-center text-[11px] font-semibold text-slate-700" title={`${docCount} generated`}>
-          {docCount}
-        </span>
+      id: "review",
+      label: "🎙️ Interview Review",
+      badge: reviewJob?.busy ? (
+        <Loader2 className="size-3.5 animate-spin text-indigo-500" aria-label="Working" />
+      ) : completeReviews ? (
+        ready(`${completeReviews} saved review${completeReviews > 1 ? "s" : ""}`)
+      ) : savedReviews.length ? (
+        <span className="size-1.5 rounded-full bg-amber-500" title="A review is waiting for the speaker check or the report" />
       ) : null,
     },
   ];
@@ -343,8 +384,8 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200"
         title={current.appliedAt ? `Applied ${current.appliedAt}` : undefined}
       >
-        {current.status ?? "Applied"}
-        {current.appliedAt ? " · cooldown running" : ""}
+        {current.status === "Applied" || current.status === null ? "Applied ✓" : current.status}
+        {current.appliedAt ? ` · ${new Date(`${current.appliedAt}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : ""}
       </span>
     ));
 
@@ -374,6 +415,7 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
                   value={current.status ?? ""}
                   onChange={(e) => {
                     setAskFor(null);
+                    setJustApplied(e.target.value === "Applied" ? current.name : null);
                     onStatusChange(current.name, e.target.value as TrackerStatus | "");
                   }}
                   className="h-9 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 outline-none focus:border-sky-400"
@@ -517,6 +559,32 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
             </div>
           )}
 
+          {justApplied === current.name && !isDraft && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-4 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200" role="status">
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+              <span className="font-medium">Applied to {company}. Next steps:</span>
+              {(
+                [
+                  ["outreach", "✉️ Write an outreach note"],
+                  ["prep", "🎯 Prepare for the interview"],
+                  ["review", "🎙️ Review an interview"],
+                ] as [View, string][]
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setView(id)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition ${view === id ? "bg-emerald-600 text-white ring-emerald-600" : "bg-white text-emerald-800 ring-emerald-200 hover:bg-emerald-100"}`}
+                >
+                  {label}
+                </button>
+              ))}
+              <button type="button" onClick={() => setJustApplied(null)} className="ml-auto rounded-md p-1 text-emerald-700 hover:bg-emerald-100" aria-label="Dismiss next steps">
+                <X className="size-3.5" />
+              </button>
+            </div>
+          )}
+
           {askFor === current.name && isDraft && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl bg-sky-50 px-4 py-2.5 text-sm text-sky-900 ring-1 ring-sky-200">
               <span className="flex-1 font-medium">Did you submit your application to {company}?</span>
@@ -549,16 +617,46 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
               className="mt-3 flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-400 hover:bg-slate-50"
             >
               Submitted applications ({appliedCvs.length})
-              <ChevronUp className={`size-3.5 transition ${showApplied || appliedSelected ? "" : "rotate-180"}`} />
+              <ChevronUp className={`size-3.5 transition ${showApplied ? "" : "rotate-180"}`} />
             </button>
-            {(showApplied || appliedSelected) && appliedCvs.flatMap((f) => f.cvFiles.map((cvFile) => cvItem(f, cvFile)))}
+            {showApplied && appliedCvs.flatMap((f) => f.cvFiles.map((cvFile) => cvItem(f, cvFile)))}
           </>
         )}
       </aside>
 
-      {/* All three views stay mounted (only hidden) so unsaved edits survive switching views. */}
+      {/* All four views stay mounted (only hidden) so unsaved edits and running work survive switching tabs. */}
       <div className={`min-h-0 grid-cols-2 gap-4 ${view === "cv" || !current ? "grid" : "hidden"}`} role="tabpanel" aria-label="Tailored CV">
       <section className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
+        {selection && (
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex gap-1 rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Resume or cover letter">
+              {(
+                [
+                  ["cv", "Tailored CV", false],
+                  ["cover", "Cover Letter", docExists.cover],
+                ] as ["cv" | "cover", string, boolean][]
+              ).map(([id, label, has]) => (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={resumePane === id}
+                  onClick={() => setResumePane(id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${resumePane === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  {label}
+                  {has && <span className="size-1.5 rounded-full bg-emerald-500" />}
+                </button>
+              ))}
+            </div>
+            {resumePane === "cover" && cvLangPicker}
+          </div>
+        )}
+        {selection && (
+          <div className={resumePane === "cover" ? "block" : "hidden"}>
+            <DocPanel key={`cover-${selection.folder}`} kind="cover" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} lang={cvLang} onExistsChange={onCoverExists} />
+          </div>
+        )}
+        <div className={`flex min-h-0 flex-1 flex-col gap-3 ${resumePane === "cv" ? "" : "hidden"}`}>
         {selection && busy !== "load" && (isManualPlaceholder(saved) || manualFor === `${selection.folder}/${selection.cvFile}`) && (
           <ManualAiPanel
             key={`manual-${selection.folder}/${selection.cvFile}`}
@@ -594,6 +692,7 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
             className="min-h-0 flex-1 resize-none rounded-b-xl p-4 font-mono text-[13px] leading-relaxed text-slate-800 outline-none"
           />
         </div>
+        </div>
         {message && (
           <p className={`rounded-lg px-3 py-2 text-sm ${message.tone === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"}`}>{message.text}</p>
         )}
@@ -620,17 +719,22 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
         </div>
       )}
 
+      {current && (
+        <div className={`min-h-0 rounded-xl bg-slate-50 ring-1 ring-slate-200 ${view === "review" ? "block" : "hidden"}`} role="tabpanel" aria-label="Interview Review">
+          <InterviewReviewView key={current.name} folder={current.name} company={company} active={view === "review"} />
+        </div>
+      )}
+
       {selection && (
-        <div className={`min-h-0 overflow-y-auto ${view === "docs" ? "block" : "hidden"}`} role="tabpanel" aria-label="Cover Letter & Outreach">
+        <div className={`min-h-0 overflow-y-auto ${view === "outreach" ? "block" : "hidden"}`} role="tabpanel" aria-label="Outreach">
           <div className="mx-auto max-w-3xl space-y-4 pb-4">
             <div className="flex items-start justify-between gap-4">
               <p className="text-sm text-slate-500">
-                Optional documents for {company || "this company"}, written from the tailored CV and the job description. Generate either one on demand, edit, then copy it into the
-                application or message.
+                A short personal note for the recruiter or hiring manager at {company || "this company"} (LinkedIn DM or email), written from the tailored CV and the job
+                description. Generate it on demand, edit, then copy it into your message.
               </p>
               {cvLangPicker}
             </div>
-            <DocPanel key={`cover-${selection.folder}`} kind="cover" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} lang={cvLang} onExistsChange={onCoverExists} />
             <DocPanel key={`note-${selection.folder}`} kind="note" folder={selection.folder} cvFile={selection.cvFile} version={docVersion} lang={cvLang} onExistsChange={onNoteExists} />
           </div>
         </div>

@@ -1,4 +1,5 @@
-import { writeEnvLocal, type EnvKey } from "@/lib/server/envLocal";
+import { readEnvLocal, writeEnvLocal, type EnvKey } from "@/lib/server/envLocal";
+import { keyCount } from "@/lib/server/aiRouting";
 import { aiSettings, baseUrlEnvOf, defaultModel, isProvider, keyEnvOf, ollamaModels, testAi } from "@/lib/server/llm";
 
 const validUrl = (u: unknown) => typeof u === "string" && /^https?:\/\/[^\s]+$/i.test(u.trim());
@@ -28,6 +29,8 @@ export async function PUT(req: Request) {
   if (keyEnv && typeof key === "string" && key.trim()) patch[keyEnv] = key.trim();
   if (urlEnv && typeof baseURL === "string" && baseURL.trim()) patch[urlEnv] = baseURL.trim().replace(/\/+$/, "");
   writeEnvLocal(patch);
+  // A second provider key turns "Route tasks separately" on (once; turning it off later is respected).
+  if (!(process.env.AI_ROUTE_TASKS || readEnvLocal().AI_ROUTE_TASKS) && keyCount() > 1) writeEnvLocal({ AI_ROUTE_TASKS: "1" });
   const ai = aiSettings();
   return Response.json({ ok: true, provider: ai.provider, model: ai.model, hasKey: ai.hasKey });
 }

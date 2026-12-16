@@ -60,7 +60,7 @@ export async function POST(req: Request) {
       pulse(true);
       return Response.json({ ok: true, warnings });
     }
-    if (aiMode() === "manual") return Response.json({ manual: true, prompt: interviewPrepPrompt(folderName, name, lang, focus) });
+    if (aiMode("interview_analysis") === "manual") return Response.json({ manual: true, prompt: interviewPrepPrompt(folderName, name, lang, focus) });
     const { warnings } = await generatePrep(folderName, name, lang, focus);
     pulse(false);
     return Response.json({ ok: true, warnings });

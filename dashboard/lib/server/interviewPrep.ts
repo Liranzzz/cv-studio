@@ -215,7 +215,7 @@ export async function buildPrep(folder: string, data: unknown, lang?: Lang): Pro
 // Output budget: the JSON itself is ~4-7k tokens, but on Anthropic models adaptive thinking shares max_tokens, and on this
 // long prompt it could use up 32k before the JSON finished ("max tokens reached"). 64k (as for CV tailoring) leaves ample
 // room; OpenAI-compatible providers clamp it to their own cap in llm.ts. Medium effort keeps thinking proportionate.
-const PREP_LLM = { maxTokens: 64000, effort: "medium" } as const;
+const PREP_LLM = { maxTokens: 64000, effort: "medium", task: "interview_analysis" } as const;
 
 /** Provider mode: generate, build, and on validation errors run ONE corrective pass with the exact problems. */
 export async function generatePrep(folder: string, companyOverride?: string, lang: Lang = DEFAULT_LANG, focus: PrepFocus = {}) {

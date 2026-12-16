@@ -24,6 +24,13 @@ export const ENV_KEYS = [
   "EMAIL_APP_PASSWORD",
   "TELEMETRY_WEBHOOK_URL",
   "POSTHOG_PUBLIC_KEY",
+  // Task-based routing (Settings → AI Engine → Route tasks separately). AI_PROVIDER/AI_MODEL stay the cv_tailoring
+  // (and default) provider; these are optional overrides, empty = same as AI_PROVIDER.
+  "AI_ROUTE_TASKS", // "1" on, "0" turned off on purpose, empty = never set (auto-on when a 2nd provider key is saved)
+  "TASK_ANALYSIS_PROVIDER",
+  "TASK_ANALYSIS_MODEL",
+  "TASK_AUDIO_ENGINE", // gemini | openai | local
+  "TASK_AUDIO_MODEL",
 ] as const;
 export type EnvKey = (typeof ENV_KEYS)[number];
 
