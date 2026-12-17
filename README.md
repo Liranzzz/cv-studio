@@ -7,6 +7,24 @@ It scans dozens of company career boards, helps you filter relevant roles in a c
 
 ---
 
+## Screenshots
+
+> All data below is a fictional demo profile (Maya Ben-Ami and made-up companies). No real resumes, companies or interviews.
+
+**Daily Triage:** every new role from company career pages, ATS boards and your Gmail job-alert label, in one inbox.
+![Daily Triage: scanned roles with source, tags and requirements](docs/screenshots/01-job-radar.png)
+
+**CV Studio:** the tailored CV in Markdown next to its rendered PDF. Every line is checked against your Master CV before it is saved.
+![CV Studio: tailored CV editor and PDF preview](docs/screenshots/02-cv-tailoring.png)
+
+**Interview Prep:** a brief for the person you are meeting (here, a Hiring Manager round), with recall anchors. Briefs can be generated in 7 languages, including Hebrew (RTL).
+![Interview Prep: interactive workspace for a Hiring Manager round](docs/screenshots/03-interview-prep.png)
+
+**Interview Review:** a stereo recording (interviewer and you on separate channels) turned into what went well, missed opportunities from your CV, and the next round's likely questions. Runs on a local model, your own API key, or no AI.
+![Interview Review: report from a locally transcribed stereo recording](docs/screenshots/04-interview-review.png)
+
+---
+
 ## 1. What It Does (The 4 Workspaces)
 
 The dashboard is organized into **4 tabs**:
