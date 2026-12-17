@@ -35,6 +35,8 @@ _ats_watchlist.json
 .env.local
 dashboard/.env.local
 dashboard/.env*.local
+# Interview audio (desktop recorder + uploads): kept permanently on this computer, never committed
+**/recordings/
 
 # Build output and caches
 dashboard/node_modules/

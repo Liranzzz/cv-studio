@@ -11,7 +11,8 @@ Tauri v2: Rust backend in `src-tauri/`, one plain `ui/index.html` (no Node, no b
   - `GET /health` → `{"status":"ok"}`
   - `POST /record` with JSON `{"company","jobId","importUrl"}` (any Content-Type) → starts recording, `409` if already recording. Requests from non-localhost web origins are refused, and `importUrl` must be a localhost URL.
 - On stop, the WAV is POSTed (`audio`, `company`, `jobId`, `stereoChannels=left-interviewer`) to `importUrl` (default `http://localhost:3333/api/interview-review/import`) and the returned `redirectUrl` opens in your browser.
-- Recordings are written to the app's local data folder under `Recordings/` and deleted only after a successful upload. A recording left from a failed upload or crash is offered for **Retry Upload** at next launch.
+- Every recording is kept permanently, never deleted (not after an upload, not when CV Studio is unreachable): `<CV_HOME>/<jobFolder>/recordings/interview-YYYYMMDD-HHMMSS.m4a` when the job folder is known, else `<CV_HOME>/recordings/` (CV Studio moves it into the job's `recordings/` once you attach it to a job). `CV_HOME` comes from the environment, else `~/CV`. On macOS the stereo WAV is encoded to AAC `.m4a` with the built-in `afconvert`; on Windows it stays `.wav`. `**/recordings/` is git-ignored.
+- After you stop, the popover shows the saved path and a **Reveal in Finder** (Windows: **Show in Explorer**) button, so the file can be dragged into CV Studio → Interview Review anytime. A recording that didn't reach CV Studio (failed upload or crash) is offered for **Retry Upload** at next launch.
 - `cvstudio-recorder://start?company=…&jobId=…` (CV Studio's "Open the recorder" link) opens the popover with the fields filled in (installed builds only).
 
 ## Download (Windows)

@@ -1,16 +1,18 @@
 import { audioModel, audioRoute, geminiAudioReview, geminiOnePass, saveReview, transcribeOpenAI } from "@/lib/server/interviewReview";
 import { safeFolder } from "@/lib/server/folders";
+import { keepRecording } from "@/lib/server/recordings";
 import { AUDIO_EXT, MAX_UPLOAD_MB, isSpeechLang } from "@/lib/interviewReview";
 import { toLang } from "@/lib/languages";
 
 /**
- * POST multipart {folder, file, lang, company?, speech?}: transcribes interview audio with the user's own key (task
- * audio_transcription) and SAVES the result to <folder>/interview_reviews/ before answering, so closing the tab after
+ * POST multipart {folder, file, lang, company?, speech?, kept?}: keeps the original audio permanently in
+ * <folder>/recordings/ (skipped with kept=1: a desktop-recorder import is already there), then transcribes it with the
+ * user's own key (task audio_transcription) and SAVES the result to <folder>/interview_reviews/ before answering, so closing the tab after
  * the upload loses nothing.
  *   route "gemini" -> review with the transcript (+ the report too in one-pass mode), status needs_speakers
  *   route "openai" -> review with the S1/S2 transcript, status needs_speakers
  *   route "local"  -> 409: the browser transcribes locally instead
- * The audio is held in memory for the call only; it is never written to disk.
+ * The copy sent to the AI is held in memory for the call only.
  */
 export const maxDuration = 600;
 
@@ -31,6 +33,7 @@ export async function POST(req: Request) {
     if (!(file instanceof File) || !file.size) return Response.json({ ok: false, error: "No audio file received." }, { status: 400 });
     if (!AUDIO_EXT.test(file.name)) return Response.json({ ok: false, error: "Unsupported file type. Use .m4a, .mp3, .wav or .webm." }, { status: 415 });
     if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return Response.json({ ok: false, error: `This file is larger than ${MAX_UPLOAD_MB} MB.` }, { status: 413 });
+    if (form.get("kept") !== "1") await keepRecording(file, folder);
     const route = audioRoute();
     const base = { source: route, fileName: file.name, lang } as const;
     if (route === "gemini") {

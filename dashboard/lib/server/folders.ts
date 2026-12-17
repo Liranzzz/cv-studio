@@ -10,7 +10,7 @@ export const IGNORED_PATH = path.join(CV_DIR, "_ignored_jobs.json");
 export const TRACKER_PATH = path.join(CV_DIR, "_tracker_status.json");
 
 // Same exclusions as fetch_jobs.py's get_cooldown_companies(), plus this app.
-const SKIP_DIRS = new Set(["dashboard", "ui", "scripts", "__pycache__", "venv", ".venv", "node_modules", "community_watchlists", "interview_prep"]);
+const SKIP_DIRS = new Set(["dashboard", "ui", "scripts", "__pycache__", "venv", ".venv", "node_modules", "community_watchlists", "interview_prep", "recordings"]);
 
 // CV Markdown files the Studio can open: any .md whose name has a delimited "CV" word, e.g. the current naming
 // ("Jane Doe CV <Role>.md"), the previous dashboard naming (Liran_Zehavi_CV_-_<Role>.md) and older ones such as

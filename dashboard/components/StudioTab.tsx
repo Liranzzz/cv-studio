@@ -127,7 +127,7 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
   const stageView = (f: CompanyFolder | null): View => {
     if (!f || f.status === "Draft") return "cv";
     if (f.status === "Interviewing") return "prep";
-    if (f.status === "Rejected" || f.status === "Archived") return (reviewJobs?.info[f.name]?.reviews.length ?? 0) > 0 ? "review" : "cv";
+    if (f.status === "Rejected" || f.status === "Archived") return (reviewJobs?.info[f.name]?.reviews?.length ?? 0) > 0 ? "review" : "cv";
     return "outreach"; // Applied (and legacy entries without a status)
   };
   useEffect(() => {

@@ -141,9 +141,11 @@ export function rolesFor(p: Pending): Line[] {
 type Prefs = { speech: string; localModel: string };
 /** Desktop recorder: which stereo channel is the interviewer (the other one is the candidate's microphone). */
 export type StereoChannels = "left-interviewer" | "right-interviewer";
-type FileOpts = { stereoChannels?: StereoChannels | null };
+/** kept: the original audio is already saved in the job's recordings/ folder (desktop recorder imports). */
+type FileOpts = { stereoChannels?: StereoChannels | null; kept?: boolean };
 /** A recording handed over by the desktop recorder that has no matching job yet: waits until the user picks one. */
-export type PendingImport = { id: string; company: string; fileName: string; file: File; stereoChannels: StereoChannels | null };
+/** recording: where the audio is kept, relative to CV_HOME (recordings/<file> until a job is picked). */
+export type PendingImport = { id: string; company: string; fileName: string; file: File; stereoChannels: StereoChannels | null; recording: string };
 
 type Ctx = {
   jobs: Record<string, Job>;
@@ -251,7 +253,8 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
       patch(folder, { error: d.error ?? "Couldn't load Interview Review." });
       return null;
     }
-    const inf = { ...d, lang: toLang(d.lang) };
+    // A 200 that isn't the expected JSON (e.g. mid-restart) must not leave an Info without audio/reviews behind.
+    const inf: Info = { ...d, audio: d.audio ?? { route: "local", model: "", onePass: false }, reviews: Array.isArray(d.reviews) ? d.reviews : [], lang: toLang(d.lang) };
     infoRef.current = { ...infoRef.current, [folder]: inf }; // readable right away (startFile right after this)
     setInfo((all) => ({ ...all, [folder]: inf }));
     return inf;
@@ -285,7 +288,7 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
       }
     }
     const n = runId(folder);
-    const model = viaGemini ? inf?.audio.model : inf?.model;
+    const model = viaGemini ? inf?.audio?.model : inf?.model;
     patch(folder, { stage: "working", busy: "analyze", error: null, progress: { label: `Analyzing the interview with ${model || inf?.provider || "your AI"}… (about a minute)`, detail: "You can switch to other jobs meanwhile; the result is saved automatically." } });
     try {
       const { review } = await post<{ review: ReviewRecord }>("/api/interview-review/analyze", {
@@ -326,6 +329,16 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
 
   // ---------- inputs ----------
   const transcribeLocal = async (folder: string, file: File, lang: Lang, n: number, opts: FileOpts = {}) => {
+    if (!opts.kept) {
+      // The browser transcribes, so the server never sees the audio: keep the original in <folder>/recordings/ first.
+      patch(folder, { stage: "working", busy: "upload", error: null, progress: { label: `Saving the recording to ${folder}/recordings/…` } });
+      const form = new FormData();
+      form.set("folder", folder);
+      form.set("file", file);
+      await upload("/api/interview-review/recording", form, () => {}, (x) => xhrs.current.set(folder, x));
+      xhrs.current.delete(folder);
+      if (!live(folder, n)) return;
+    }
     patch(folder, { stage: "working", busy: "local", error: null, progress: { label: "Decoding audio…" } });
     const { channels, seconds } = await decodeAudio(file);
     if (!live(folder, n)) return;
@@ -370,7 +383,7 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
     if (!AUDIO_EXT.test(file.name)) return patch(folder, { error: "Unsupported file type. Drop an .m4a, .mp3, .wav or .webm recording." });
     if (file.size > MAX_UPLOAD_MB * 1048576) return patch(folder, { error: `This file is ${mb(file.size)}; the limit is ${MAX_UPLOAD_MB} MB. Export the audio only (not video), or at a lower bitrate.` });
     const n = runId(folder);
-    let route = infoRef.current[folder]?.audio.route ?? "local";
+    let route = infoRef.current[folder]?.audio?.route ?? "local";
     if (route === "openai" && file.size > OPENAI_MAX_MB * 1048576) {
       route = "local";
       patch(folder, { notice: `This file is ${mb(file.size)}, above OpenAI's ${OPENAI_MAX_MB} MB limit, so it's transcribed locally instead.` });
@@ -381,9 +394,9 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
         const inf = infoRef.current[folder];
         const via =
           route === "gemini"
-            ? inf?.audio.onePass
+            ? inf?.audio?.onePass
               ? `Gemini (${inf.audio.model}) is listening to the interview and writing the report… (1 to 3 minutes)`
-              : `Gemini (${inf?.audio.model}) is transcribing and separating speakers…`
+              : `Gemini (${inf?.audio?.model}) is transcribing and separating speakers…`
             : "OpenAI is transcribing and separating speakers… (about a minute per 10 minutes of audio)";
         patch(folder, { stage: "working", busy: "upload", error: null, progress: { label: `Uploading ${mb(file.size)}…`, pct: 0 } });
         const form = new FormData();
@@ -392,6 +405,7 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
         form.set("lang", lang);
         form.set("speech", prefsRef.current.speech || lang);
         form.set("file", file);
+        form.set("kept", opts.kept ? "1" : "0"); // the server keeps the original in <folder>/recordings/ otherwise
         const d = await upload<{ review: ReviewRecord }>(
           "/api/interview-review/transcribe",
           form,
@@ -407,7 +421,7 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
         xhrs.current.delete(folder);
         const err = e as Error & { status?: number };
         if (!live(folder, n)) return;
-        if (err.status === 409) return transcribeLocal(folder, file, lang, n, opts).catch((x) => fail(folder, x));
+        if (err.status === 409) return transcribeLocal(folder, file, lang, n, { ...opts, kept: true }) // the server kept it.catch((x) => fail(folder, x));
         fail(folder, e);
       }
     })();
@@ -480,7 +494,7 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
   /** Start a recorder import for a folder, in that job's Interview Review language. */
   const runImport = async (folder: string, company: string, imp: Omit<PendingImport, "id">) => {
     const inf = infoRef.current[folder] ?? (await loadInfo(folder));
-    startFile(folder, company || imp.company, imp.file, inf?.lang ?? "en", { stereoChannels: imp.stereoChannels });
+    startFile(folder, company || imp.company, imp.file, inf?.lang ?? "en", { stereoChannels: imp.stereoChannels, kept: true });
   };
 
   const queueImport = useCallback(async (importId: string) => {
@@ -492,7 +506,7 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
       alert(d.error ?? "Couldn't load the recording from the desktop recorder.");
       return;
     }
-    let meta: { fileName?: string; company?: string; folder?: string | null; stereoChannels?: StereoChannels | null } = {};
+    let meta: { fileName?: string; company?: string; folder?: string | null; stereoChannels?: StereoChannels | null; recording?: string } = {};
     try {
       meta = JSON.parse(decodeURIComponent(res.headers.get("X-Import-Meta") ?? "%7B%7D"));
     } catch {
@@ -504,6 +518,7 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
       fileName: meta.fileName ?? "interview.wav",
       file: new File([blob], meta.fileName ?? "interview.wav", { type: blob.type }),
       stereoChannels: meta.stereoChannels ?? null,
+      recording: meta.recording ?? "",
     };
     if (meta.folder) {
       requestOpen(meta.folder);
@@ -515,7 +530,17 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
     const imp = pendingImport;
     if (!imp) return;
     setPendingImport(null);
-    runImport(folder, company, imp);
+    (async () => {
+      // It waited in <CV_HOME>/recordings/: move it into this job's recordings/ before transcribing.
+      if (imp.recording.startsWith("recordings/")) {
+        try {
+          await post("/api/interview-review/recording", { folder, name: imp.recording.slice("recordings/".length) });
+        } catch (e) {
+          alert(`${(e as Error).message} The recording stays in ${imp.recording}.`);
+        }
+      }
+      runImport(folder, company, imp);
+    })();
   }, [pendingImport]);
 
   const stopWork = (folder: string) => {
@@ -597,7 +622,7 @@ export function ReviewJobsProvider({ children }: { children: ReactNode }) {
       {pendingImport && (
         <div className="fixed bottom-4 left-4 z-50 w-80 rounded-xl bg-white p-3 text-sm shadow-lg ring-1 ring-indigo-200" role="status">
           <p className="font-medium text-slate-800">🎙️ Recording received{pendingImport.company ? ` for ${pendingImport.company}` : ""}</p>
-          <p className="mt-0.5 text-xs text-slate-500">Open a job in CV Studio → Interview Review to transcribe {pendingImport.fileName} for it.</p>
+          <p className="mt-0.5 text-xs text-slate-500">Saved in {pendingImport.recording || pendingImport.fileName}. Open a job in CV Studio → Interview Review to transcribe it there; it moves into that job&apos;s recordings/ folder.</p>
         </div>
       )}
       <JobsBanner jobs={Object.values(jobs)} onOpen={(folder) => setOpenRequest({ folder, n: Date.now() })} onDismiss={(folder) => patch(folder, { unseen: false })} onCancel={cancel} />

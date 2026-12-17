@@ -131,8 +131,8 @@ const SOURCE_LABEL: Record<ReviewSource, string> = { gemini: "Gemini audio", ope
 
 /** Human label of the transcription engine for this folder's audio route. */
 function engineLabel(info: Info, localModel: string, speech: string): string {
-  if (info.audio.route === "gemini") return `Gemini Direct Audio · ${info.audio.model}`;
-  if (info.audio.route === "openai") return `OpenAI Transcribe · ${info.audio.model}`;
+  if (info.audio?.route === "gemini") return `Gemini Direct Audio · ${info.audio.model}`;
+  if (info.audio?.route === "openai") return `OpenAI Transcribe · ${info.audio.model}`;
   const model = localModel === "auto" ? (speech === "he" ? "ivrit-ai Whisper Turbo (WebGPU) or Whisper Small" : "Whisper Small") : shortModel(localModel);
   return `Local Browser Whisper · ${model} · free`;
 }
@@ -165,7 +165,7 @@ export function InterviewReviewView({ folder, company, active = true }: { folder
   const speech = s.prefs.speech || reportLang;
   const { stage, progress, pending, review } = job;
   const error = localErr ?? job.error;
-  const local = info?.audio.route === "local";
+  const local = info?.audio?.route === "local";
 
   const onPaste = () => {
     setLocalErr(null);
@@ -184,11 +184,11 @@ export function InterviewReviewView({ folder, company, active = true }: { folder
 
   const routeNote = !info
     ? ""
-    : info.audio.route === "gemini"
+    : info.audio?.route === "gemini"
       ? info.audio.onePass
         ? `Audio goes straight to Gemini (${info.audio.model}) with your key: transcript and report in one pass.`
         : `Audio is transcribed by Gemini (${info.audio.model}), then analyzed by ${info.model || info.provider}.`
-      : info.audio.route === "openai"
+      : info.audio?.route === "openai"
         ? `Audio is transcribed by OpenAI (${info.audio.model}), then analyzed by ${info.mode === "manual" ? "your AI chat" : info.model || info.provider}.`
         : `Audio is transcribed on this computer (Whisper in the browser); nothing is uploaded.${info.mode === "manual" ? " You then copy one prompt into any AI chat." : ""}`;
 
@@ -279,7 +279,7 @@ export function InterviewReviewView({ folder, company, active = true }: { folder
               >
                 <FileAudio className="size-8 text-indigo-500" />
                 <p className="text-sm font-semibold text-slate-900">Drop the interview recording here</p>
-                <p className="text-xs text-slate-500">.m4a · .mp3 · .wav · .webm, up to {MAX_UPLOAD_MB} MB. Stereo desktop recordings (you / them on separate channels) separate speakers best.</p>
+                <p className="text-xs text-slate-500">.m4a · .mp3 · .wav · .webm, up to {MAX_UPLOAD_MB} MB. Stereo desktop recordings (you / them on separate channels) separate speakers best. The original is kept in this job&apos;s recordings/ folder.</p>
                 <input
                   ref={fileRef}
                   type="file"
@@ -506,7 +506,7 @@ function CostHint({ info, segs, source, engine }: { info: Info; segs: RawSeg[]; 
   const k = total >= 1000 ? `~${Math.round(total / 1000)}K` : `~${Math.max(100, Math.round(total / 100) * 100)}`;
   const viaGemini = source === "gemini" && !info.routed;
   const external = info.mode === "manual" && !viaGemini;
-  const model = viaGemini ? info.audio.model : info.model;
+  const model = viaGemini ? info.audio?.model : info.model;
   const premium = !external && costTier(model) === "premium";
   const transcription = source === "paste" ? "pasted transcript" : engine || engineLabel(info, prefs.localModel, prefs.speech);
   return (

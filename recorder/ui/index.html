@@ -25,6 +25,10 @@
   button.stop:hover { background: #b91c1c; }
   button.ghost { color: #4338ca; background: #eef2ff; }
   button:disabled { opacity: .5; cursor: default; }
+  #saved { padding: 9px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 6px; }
+  #saved p { font-size: 11px; color: #64748b; }
+  #saved code { font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: #0f172a; word-break: break-all; user-select: text; }
+  #saved button { padding: 7px; font-size: 12px; }
   #msg { min-height: 18px; font-size: 12px; color: #64748b; }
   #msg.err { color: #b91c1c; }
   [hidden] { display: none !important; }
@@ -39,12 +43,18 @@
   <div class="meter">Right (Mic)<div class="bar"><b id="r"></b></div></div>
   <button id="main">Start Recording</button>
   <button id="retry" class="ghost" hidden>Retry Upload</button>
+  <div id="saved" hidden>
+    <p>Saved permanently. Drag it into CV Studio → Interview Review anytime.</p>
+    <code id="path"></code>
+    <button id="reveal" class="ghost">Reveal in Finder</button>
+  </div>
   <div id="msg"></div>
 <script>
   const invoke = window.__TAURI__.core.invoke;
   const $ = (id) => document.getElementById(id);
   const company = $("company"), job = $("job"), main = $("main"), retry = $("retry"), msg = $("msg");
-  let s = {}, seen = {}, local = "";
+  if (/win/i.test(navigator.platform)) $("reveal").textContent = "Show in Explorer";
+  let s = {}, seen = {}, local = "", fitted = 0;
 
   const pad = (n) => String(n).padStart(2, "0");
   const fmt = (ms) => { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600); return (h ? h + ":" : "") + pad(Math.floor(t / 60) % 60) + ":" + pad(t % 60); };
@@ -79,14 +89,20 @@
     main.disabled = s.uploading;
     retry.hidden = !s.pending || s.recording;
     retry.disabled = s.uploading;
+    $("saved").hidden = s.recording || !s.savedPath;
+    $("path").textContent = s.savedPath;
     const text = local || s.message;
     msg.textContent = text;
-    // Backend info messages are these three; anything else is an error.
-    msg.className = text && !/^(Uploading|Sent|A previous)/.test(text) ? "err" : "";
+    // Backend info messages start with these words; anything else is an error.
+    msg.className = text && !/^(Saving|Uploading|Sent|A previous)/.test(text) ? "err" : "";
+    // Fit the window to the content: msg is the last element, plus body padding and border.
+    const need = Math.ceil(msg.getBoundingClientRect().bottom) + 17;
+    if (need !== fitted) { fitted = need; invoke("fit", { height: need }).catch(() => {}); }
   }
 
   main.onclick = () => s.recording ? act("stop") : act("start", { company: company.value.trim(), jobId: job.value.trim() });
   retry.onclick = () => act("retry");
+  $("reveal").onclick = () => invoke("reveal").catch((e) => { local = String(e); });
   setInterval(poll, 120);
   poll();
 </script>
