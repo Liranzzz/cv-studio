@@ -8,6 +8,7 @@ import { LANGUAGES, toLang } from "@/lib/languages";
 import { detectProvider, recommendedModel } from "@/lib/aiKeys";
 import { ModelPicker } from "./ModelPicker";
 import { AiConnections } from "./AiRouting";
+import { SAMPLE_CSV, SAMPLE_CSV_NAME } from "@/lib/csvImport";
 
 // ---------- types mirrored from /api/settings ----------
 type JobSource = { id: string; type: string; name?: string; url?: string; slug?: string; uid?: string; collection_id?: string; enabled: boolean; builtin?: boolean; kind?: "builtin" | "custom" | "harvested" };
@@ -38,7 +39,7 @@ type Settings = {
   onboarding: Onboarding;
 };
 type AiProviderOption = { id: string; label: string; kind: "api" | "cli" | "manual"; hasKeyField: boolean; keyOptional: boolean; hasBaseUrl: boolean; defaultBaseUrl: string; keyUrl: string; models: string[] };
-type ImportRow = { company: string; date: string; status: string; evidence?: string; existing?: string | null; folderOnly?: string | null; error?: string };
+type ImportRow = { company: string; role?: string; date: string; status: string; evidence?: string; existing?: string | null; folderOnly?: string | null; error?: string };
 
 const input = "w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm outline-none focus:border-sky-400 focus:bg-white";
 const listToText = (l: string[]) => l.join(", ");
@@ -586,22 +587,68 @@ function MasterCvSection({ onSaved }: { onSaved: () => void }) {
 }
 
 // ---------- 3. Past applications ----------
+type ParseResponse = { rows: ImportRow[]; skipped: number; headerRow: number | null; columns: Record<string, string>; stoppedAt?: string };
+
+const IMPORT_COLUMNS = ["Company", "Role", "Date (YYYY-MM-DD)", "Status", "URL", "Notes"];
+
+function downloadSampleCsv() {
+  const url = URL.createObjectURL(new Blob([SAMPLE_CSV], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = SAMPLE_CSV_NAME;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 function ImportSection({ onImported }: { onImported: () => void }) {
   const [paste, setPaste] = useState("");
   const [rows, setRows] = useState<(ImportRow & { pick: boolean })[]>([]);
+  const [skipped, setSkipped] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const { busy, msg, run } = useAction();
   const preview = (r: ImportRow[]) => setRows(r.map((x) => ({ ...x, pick: !x.error && !x.existing })));
   const parse = (text: string) =>
     run("parse", async () => {
-      const d = await api<{ rows: ImportRow[] }>("/api/import", { method: "POST", json: { mode: "parse", text } });
+      setRows([]);
+      const d = await api<ParseResponse>("/api/import", { method: "POST", json: { mode: "parse", text } });
       preview(d.rows);
-      return d.rows.length ? undefined : "No rows found. Use one line per application: Company, YYYY-MM-DD, Status";
+      setSkipped(d.skipped);
+      if (!d.rows.length) throw new Error(`No applications found${d.skipped ? ` (skipped ${d.skipped} empty/non-job rows)` : ""}. Every row needs a Company value.`);
+      const where = d.headerRow ? `Header found on row ${d.headerRow} (${Object.values(d.columns).join(", ")}).` : "No header row; read as Company, Date, Status.";
+      const stop = d.stoppedAt !== undefined ? ` Stopped at the separate "${d.stoppedAt}" table.` : "";
+      return `Found ${d.rows.length} applications (skipped ${d.skipped} empty/non-job rows). ${where}${stop} Review and import below.`;
     });
   return (
     <Section id="settings-import" title="Past Applications History" subtitle="Seeds the tracker so the 180-day cooldown blocks duplicate applications from day one." defaultOpen={false}>
-      <Field label="Quick paste or CSV" hint="One per line: Company, YYYY-MM-DD, Status (Applied / Interviewing / Rejected / Archived). A header row is fine.">
-        <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} placeholder={"Acme AI, 2026-09-14, Applied\nGlobex, 2026-07-02, Rejected"} className={`${input} font-mono text-xs`} />
+      <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-600 ring-1 ring-inset ring-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-semibold text-slate-700">Past Applications Import</p>
+          <button
+            type="button"
+            onClick={downloadSampleCsv}
+            className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 font-medium text-sky-700 ring-1 ring-slate-200 hover:bg-sky-50"
+          >
+            <Download className="size-3.5" /> Download Sample CSV 📄
+          </button>
+        </div>
+        <p className="mt-1.5">
+          Expected columns:{" "}
+          {IMPORT_COLUMNS.map((c, i) => (
+            <span key={c}>
+              <code className="rounded bg-white px-1 py-0.5 font-mono text-[11px] text-slate-800 ring-1 ring-slate-200">{c}</code>
+              {i < IMPORT_COLUMNS.length - 1 ? " " : ""}
+            </span>
+          ))}
+        </p>
+        <p className="mt-1.5">
+          Only Company is required. Exports from Google Sheets or Excel work as they are: the header row is found automatically (Hebrew headers too), title rows,
+          blank rows and extra tables below are skipped, dates like 14/09/2026 are converted, and statuses such as חיובי, נדחה or ראיון are mapped for you.
+        </p>
+      </div>
+      <Field label="Quick paste or CSV" hint="Paste rows with a header, or one per line without one: Company, YYYY-MM-DD, Status.">
+        <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} placeholder={"Company,Role,Date,Status\nAcme AI,Product Manager,2026-09-14,Applied\nGlobex,Senior PM,2026-07-02,Rejected"} className={`${input} font-mono text-xs`} />
       </Field>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => parse(paste)} disabled={busy !== null || !paste.trim()}>
@@ -626,6 +673,7 @@ function ImportSection({ onImported }: { onImported: () => void }) {
             run("scan", async () => {
               const d = await api<{ rows: ImportRow[] }>("/api/import", { method: "POST", json: { mode: "scan", days: 90 } });
               preview(d.rows);
+              setSkipped(0);
               return d.rows.length ? `Found ${d.rows.length} companies in the last 90 days of mail. Review and import below.` : "No past applications found in the last 90 days.";
             })
           }
@@ -645,6 +693,7 @@ function ImportSection({ onImported }: { onImported: () => void }) {
                 <tr>
                   <th className="w-8 px-3 py-2" />
                   <th className="px-3 py-2">Company</th>
+                  <th className="px-3 py-2">Role</th>
                   <th className="px-3 py-2">Applied</th>
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2">Note</th>
@@ -657,6 +706,7 @@ function ImportSection({ onImported }: { onImported: () => void }) {
                       <input type="checkbox" checked={r.pick} disabled={Boolean(r.error)} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, pick: e.target.checked } : x)))} className="size-4 accent-sky-700" />
                     </td>
                     <td className="px-3 py-1.5 font-medium">{r.company}</td>
+                    <td className="px-3 py-1.5 text-xs">{r.role ?? ""}</td>
                     <td className="px-3 py-1.5 tabular-nums">{r.date || "—"}</td>
                     <td className="px-3 py-1.5">{r.status}</td>
                     <td className="px-3 py-1.5 text-xs">{r.error ?? (r.existing ? `already tracked (${r.existing})` : r.folderOnly ? `folder ${r.folderOnly} exists; import adds the application date` : (r.evidence ?? ""))}</td>
@@ -673,8 +723,10 @@ function ImportSection({ onImported }: { onImported: () => void }) {
                 const d = await api<{ created: number; skipped: string[] }>("/api/import", { method: "POST", json: { mode: "commit", rows: rows.filter((r) => r.pick) } });
                 setRows([]);
                 setPaste("");
+                setSkipped(0);
                 onImported();
-                return `Imported ${d.created} applications into the tracker${d.skipped.length ? ` (skipped ${d.skipped.length} already tracked)` : ""}. They now count for the 180-day cooldown.`;
+                const tracked = d.skipped.length ? `, ${d.skipped.length} already tracked` : "";
+                return `Imported ${d.created} applications (skipped ${skipped} empty/non-job rows${tracked}). They now count for the 180-day cooldown.`;
               })
             }
           >
