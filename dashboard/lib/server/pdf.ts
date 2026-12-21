@@ -88,6 +88,20 @@ export function isMostlyHebrew(text: string): boolean {
   return hebrew > latin;
 }
 
+export const PANDOC_MISSING = "pandoc is required for PDF export. Install it with: brew install pandoc (then restart the dashboard).";
+
+/**
+ * pandoc's path: Homebrew locations first (Next.js launched outside a login shell often has no Homebrew on PATH, like
+ * pdftotext in master-cv/route.ts), then PATH. Throws PANDOC_MISSING when none of them exists.
+ */
+function pandocBin(): string {
+  const brew = ["/opt/homebrew/bin/pandoc", "/usr/local/bin/pandoc"].find((p) => fs.existsSync(p));
+  if (brew) return brew;
+  const onPath = (ENV.PATH ?? "").split(path.delimiter).map((d) => path.join(d, process.platform === "win32" ? "pandoc.exe" : "pandoc")).find((p) => fs.existsSync(p));
+  if (onPath) return onPath;
+  throw new Error(PANDOC_MISSING);
+}
+
 async function pageCount(pdfPath: string): Promise<number | null> {
   try {
     const { stdout } = await run("pdfinfo", [pdfPath], { env: ENV });
@@ -112,7 +126,7 @@ export async function renderPdf(mdPath: string): Promise<{ pdfPath: string; page
 
   const pdfPath = mdPath.replace(/\.md$/, ".pdf");
   await run(
-    "pandoc",
+    pandocBin(),
     [mdPath, "-f", "markdown", "-t", "html5", "--standalone", "--metadata", `pagetitle=${readUserConfig().full_name.trim() || "My"} CV`, ...(rtl ? ["--metadata", "lang=he", "--metadata", "dir=rtl"] : []), "--css", STYLE_CSS, "--pdf-engine=weasyprint", "-o", pdfPath],
     { timeout: 120_000, env: ENV },
   );
