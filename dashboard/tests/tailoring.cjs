@@ -38,7 +38,10 @@ console.log("PASS: filenames, title inference, prompts, qualitative bullets and 
 const highlights = "## KEY ACHIEVEMENTS\n" + ["Teaching","Planning","Assessment","Mentoring"].map(x => "* **"+x+"** in school").join("\n")+"\n";
 const full = master.replace("## Experience", highlights + "## Experience");
 fs.writeFileSync(path.join(tmp,"Master_CV.md"), full);
-assert(finishManualCv(full).validation.ok);
+for (const reply of [full, "<cv>"+full+"</cv>", "<cv>"+full, "Here you go:\n"+full, "```markdown\n"+full+"\n```"]) {
+  assert(finishManualCv(reply).validation.ok);
+  assert.throws(() => finishManualCv(reply.replace(highlights,"")), /Required structure/);
+}
 for (const bad of [master, full.replace(highlights,"## KEY ACHIEVEMENTS\n"),full.replace("* **Teaching** in school",""),full.replace("**Teaching**","Teaching")]) {
   assert.throws(() => finishManualCv(bad), /Required structure/);
 }

@@ -252,6 +252,43 @@ async function compatText(req: LlmRequest, r: Resolved): Promise<string> {
   return choice?.message?.content ?? "";
 }
 
+/**
+ * Context window for local Ollama models. Ollama's default (2K-4K tokens, depending on version) silently truncates
+ * Master_CV.md + the job description + the rules from the start of the prompt.
+ */
+const OLLAMA_NUM_CTX = 16384;
+
+/**
+ * Ollama through its native /api/chat. The OpenAI-compatible /v1 endpoint ignores `options`, so `num_ctx` can only
+ * be set here. Structured output: the JSON schema goes in `format`.
+ */
+async function ollamaText(req: LlmRequest, r: Resolved): Promise<string> {
+  if (!r.model) throw new Error("No model name set. Add one in Profile & Settings ⚙️ → AI Provider.");
+  let res: Response;
+  try {
+    res = await fetch(`${ollamaRoot(r.baseURL)}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+      body: JSON.stringify({
+        model: r.model,
+        stream: false,
+        messages: [...(req.system ? [{ role: "system", content: req.system }] : []), { role: "user", content: req.prompt }],
+        ...(req.schema ? { format: req.schema } : {}),
+        options: { num_ctx: OLLAMA_NUM_CTX, num_predict: Math.min(req.maxTokens ?? 16000, 16000) },
+      }),
+    });
+  } catch (e) {
+    if ((e as Error).name === "TimeoutError") throw new Error(`Ollama didn't answer within ${LLM_TIMEOUT_MS / 60000} minutes. Try a smaller model.`);
+    throw new Error(`Cannot reach Ollama at ${r.baseURL}. Open the Ollama app or run \`ollama serve\` in Terminal.`);
+  }
+  const body = (await res.json().catch(() => ({}))) as { message?: { content?: string }; done_reason?: string; error?: string };
+  if (res.status === 404) throw new Error(notPulled(r.model));
+  if (!res.ok) throw new Error(`Ollama error (${res.status}): ${body.error ?? res.statusText}`);
+  if (body.done_reason === "length") throw new Error("The AI reply was cut off (token limit). Try again.");
+  return body.message?.content ?? "";
+}
+
 /** Ollama's native API root ("http://localhost:11434/v1" -> "http://localhost:11434"). */
 const ollamaRoot = (baseURL: string) => baseURL.replace(/\/+$/, "").replace(/\/v1$/, "");
 
@@ -308,6 +345,7 @@ async function claudeCliText(req: LlmRequest, model: string): Promise<string> {
 function callProvider(req: LlmRequest, r: Resolved): Promise<string> {
   if (r.provider === "manual") return Promise.reject(new Error(MANUAL_MODE_ERROR));
   if (r.provider === "claude_cli") return claudeCliText(req, r.model);
+  if (r.provider === "ollama") return ollamaText(req, r);
   return r.provider === "anthropic" ? anthropicText(req, r.model, r.key) : compatText(req, r);
 }
 

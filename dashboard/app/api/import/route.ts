@@ -4,27 +4,24 @@ import { CV_DIR, findFolderForCompany, folderNameFor, listCompanyFolders, readTr
 import { llmJson } from "@/lib/server/llm";
 import { runPythonJson } from "@/lib/server/settings";
 import { candidateName } from "@/lib/server/userConfig";
-import type { TrackerStatus } from "@/lib/types";
+import { normalizeDate, parseApplicationsCsv } from "@/lib/csvImport";
+import { TRACKER_STATUSES, type TrackerStatus } from "@/lib/types";
 
-type Row = { company: string; date: string; status: TrackerStatus; evidence?: string; existing?: string | null; folderOnly?: string | null; error?: string };
-const STATUSES: TrackerStatus[] = ["Applied", "Interviewing", "Rejected", "Archived"];
-
-function normStatus(s: string): TrackerStatus {
-  const hit = STATUSES.find((x) => x.toLowerCase() === s.trim().toLowerCase());
-  if (hit) return hit;
-  if (/interview/i.test(s)) return "Interviewing";
-  if (/reject|declin|no\b/i.test(s)) return "Rejected";
-  return "Applied";
-}
-
-function normDate(s: string): string | null {
-  const t = s.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(t))) return t;
-  const d = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(t); // 25/11/2026 (day first)
-  if (d) return `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`;
-  const parsed = Date.parse(t);
-  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString().slice(0, 10);
-}
+type Row = {
+  company: string;
+  role?: string;
+  date: string;
+  status: TrackerStatus;
+  url?: string;
+  notes?: string;
+  evidence?: string;
+  existing?: string | null;
+  folderOnly?: string | null;
+  error?: string;
+};
+/** Pipeline order, used to keep the most advanced status when the inbox scan finds several emails. */
+const STAGE: TrackerStatus[] = ["Draft", "Applied", "Interviewing", "Rejected", "Archived"];
+const normDate = (s: string) => normalizeDate(s);
 
 /** Mark rows whose company already has a folder (and so already counts for the cooldown). */
 function withExisting(rows: Row[]): Row[] {
@@ -37,16 +34,19 @@ function withExisting(rows: Row[]): Row[] {
   });
 }
 
-/** "Company, YYYY-MM-DD, Status" per line (CSV; a header row and quotes are fine). */
-function parseLines(text: string): Row[] {
-  const rows: Row[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const cells = line.match(/("([^"]|"")*"|[^,;\t]+)/g)?.map((c) => c.trim().replace(/^"|"$/g, "").replace(/""/g, '"')) ?? [];
-    if (!cells.length || !cells[0] || /^company$/i.test(cells[0])) continue;
-    const date = normDate(cells[1] ?? "");
-    rows.push({ company: cells[0], date: date ?? "", status: normStatus(cells[2] ?? "Applied"), error: date ? undefined : "Missing or unreadable date (use YYYY-MM-DD)" });
-  }
-  return rows;
+/** Messy real-world tracker CSVs (header auto-detected, sub-tables and blank rows skipped). */
+function parseCsvText(text: string) {
+  const r = parseApplicationsCsv(text);
+  const rows: Row[] = r.rows.map((a) => ({
+    company: a.company,
+    role: a.role,
+    date: a.date,
+    status: a.status,
+    url: a.url,
+    notes: a.notes,
+    evidence: [a.warning, a.role, a.notes].filter(Boolean).join(" · ") || undefined,
+  }));
+  return { rows: withExisting(rows), skipped: r.skipped, headerRow: r.headerRow, columns: r.columns, stoppedAt: r.stoppedAt, error: r.error };
 }
 
 const SCAN_SCHEMA = {
@@ -100,7 +100,7 @@ ${list}`,
     const prev = byCompany.get(key);
     const date = normDate(a.date) ?? "";
     // Keep the earliest date (the application) and the most advanced status.
-    const rank = (s: TrackerStatus) => STATUSES.indexOf(s);
+    const rank = (s: TrackerStatus) => STAGE.indexOf(s);
     byCompany.set(key, {
       company: a.company.trim(),
       date: prev && prev.date && prev.date < date ? prev.date : date,
@@ -127,7 +127,10 @@ function commit(rows: Row[]) {
       continue;
     }
     fs.mkdirSync(path.join(CV_DIR, folder), { recursive: true });
-    tracker[folder] = { status: STATUSES.includes(r.status) ? r.status : "Applied", applied_at: date, job_url: null };
+    const status: TrackerStatus = TRACKER_STATUSES.includes(r.status) ? r.status : "Applied";
+    const url = typeof r.url === "string" && /^https?:\/\//i.test(r.url) ? r.url : null;
+    // Drafts were never submitted, so they carry no application date and no cooldown.
+    tracker[folder] = { status, applied_at: status === "Draft" ? null : date, job_url: url };
     created++;
   }
   writeTracker(tracker);
@@ -138,7 +141,11 @@ function commit(rows: Row[]) {
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   try {
-    if (body.mode === "parse") return Response.json({ rows: withExisting(parseLines(String(body.text ?? ""))) });
+    if (body.mode === "parse") {
+      const parsed = parseCsvText(String(body.text ?? ""));
+      if (parsed.error) return Response.json({ error: parsed.error }, { status: 422 });
+      return Response.json(parsed);
+    }
     if (body.mode === "scan") return Response.json({ rows: withExisting(await scanInbox(Math.min(365, Math.max(7, Number(body.days) || 90)))) });
     if (body.mode === "commit") return Response.json({ ok: true, ...commit(Array.isArray(body.rows) ? body.rows : []) });
     return Response.json({ error: "mode must be parse, scan or commit" }, { status: 400 });

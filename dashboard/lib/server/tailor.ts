@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cvSkeleton, validateTailoredCv, type CvValidation } from "./cvValidate";
 import { CV_DIR } from "./folders";
-import { llmText } from "./llm";
+import { aiSettings, llmText } from "./llm";
 import { sanitizeCvText } from "./pdf";
 import { candidateName, readUserConfig, type UserConfig } from "./userConfig";
 import { DEFAULT_LANG, langName, languageRule, type Lang } from "../languages";
@@ -158,23 +158,42 @@ export function manualTailorPrompt(job: TailorJob): string {
   return `${system}\n\n=== THE JOB ===\n\n${prompt}\n\nRemember: reply with the complete tailored CV Markdown inside <cv>...</cv> and nothing else.`;
 }
 
-/** Manual mode: turn a pasted AI reply into the CV (with or without the <cv> tags) and run the same zero-token checks. */
 function requireStructure(result: TailorResult) {
   const blocking = result.validation.violations.find(v => v.startsWith("Required structure:"));
   if (blocking) throw new Error(blocking);
   return result;
 }
 
-export function finishManualCv(reply: string, lang: Lang = DEFAULT_LANG): TailorResult {
-  const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
-  // Chats wrap the CV in different ways: <cv> tags (as asked), a ```markdown fence, or chatter before the "# Name" line.
-  const text = stripAnalysis(reply); // the pasted reply may include the <analysis> notes
+/**
+ * The CV Markdown in a reply that may not follow the <cv> format: chats and local models (Ollama) wrap it in <cv> tags
+ * (as asked), an unclosed <cv>, a ```markdown fence, or plain Markdown with chatter before the "# Name" line.
+ */
+function lenientCvBody(reply: string): string {
+  const text = stripAnalysis(reply); // the reply may include the <analysis> notes
   const tagged = text.match(/<cv>([\s\S]*?)(?:<\/cv>|$)/)?.[1];
   const fenced = text.match(/```[\w-]*\n([\s\S]*?)(?:```|$)/)?.[1];
   let body = (tagged ?? fenced ?? text).trim();
   const heading = body.search(/^# /m);
   if (heading > 0) body = body.slice(heading);
-  const cvMarkdown = extractCv(`<cv>${body}</cv>`);
+  return body;
+}
+
+/** A provider's reply -> the CV, accepting untagged Markdown; a clear hint when there's no usable CV in it. */
+function extractAiCv(reply: string): string {
+  const body = lenientCvBody(reply);
+  if (body.length >= 200 && /^#{1,2} /m.test(body)) return extractCv(`<cv>${body}</cv>`);
+  const ollama = aiSettings().provider === "ollama";
+  throw new Error(
+    ollama
+      ? `The local model didn't return a usable CV${body ? "" : " (empty reply)"}. Small models often can't follow the CV format: try qwen2.5:14b or llama3.1:8b (\`ollama pull qwen2.5:14b\`), then pick it in Profile & Settings ⚙️ → AI Provider.`
+      : `The AI didn't return a usable CV${body ? "" : " (empty reply)"}. Try again, or pick a stronger model in Profile & Settings ⚙️ → AI Provider.`,
+  );
+}
+
+/** Manual mode: turn a pasted AI reply into the CV (with or without the <cv> tags) and run the same zero-token checks. */
+export function finishManualCv(reply: string, lang: Lang = DEFAULT_LANG): TailorResult {
+  const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
+  const cvMarkdown = extractCv(`<cv>${lenientCvBody(reply)}</cv>`);
   if (cvMarkdown.trim().length < 200) throw new Error("That reply looks too short to be a full CV. Copy the AI's entire answer and paste it again.");
   return requireStructure({ cvMarkdown, validation: { ...validateTailoredCv(masterCv, cvMarkdown, { translated: lang !== "en" }), repaired: false } });
 }
@@ -183,7 +202,7 @@ export async function tailorCv(job: TailorJob): Promise<TailorResult> {
   const { system, prompt, masterCv } = tailorPrompts(job);
 
   const translated = (job.lang ?? DEFAULT_LANG) !== "en";
-  const first = extractCv(await llmText({ system, prompt, maxTokens: 64000, effort: "high" }));
+  const first = extractAiCv(await llmText({ system, prompt, maxTokens: 64000, effort: "high" }));
   const check = validateTailoredCv(masterCv, first, { translated });
   if (check.ok) return { cvMarkdown: first, validation: { ...check, repaired: false } };
 
@@ -199,7 +218,7 @@ ${first}
 Return the corrected, complete CV. Fix exactly these problems and keep everything else as it was. Reply with the CV inside <cv>...</cv> and nothing else.`;
   let best = { cvMarkdown: first, validation: { ...check, repaired: false } };
   try {
-    const second = extractCv(await llmText({ system, prompt: repairPrompt, maxTokens: 64000, effort: "high" }));
+    const second = extractAiCv(await llmText({ system, prompt: repairPrompt, maxTokens: 64000, effort: "high" }));
     const recheck = validateTailoredCv(masterCv, second, { translated });
     const blocked = (v: CvValidation) => v.violations.some(x => x.startsWith("Required structure:"));
     if (!blocked(recheck) && (blocked(check) || recheck.violations.length <= check.violations.length)) {
