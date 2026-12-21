@@ -1,11 +1,12 @@
+import {layoutFor} from "./resumeLayout";
+import { structureErrors } from "../resumeStructure";
 /**
  * Zero-token checks that keep a tailored CV inside the master CV's "closed world" (no AI calls here).
  *  a) the "## " section headings match Master_CV.md exactly, in order
  *  b) every role header ("### Company | Title | Dates") is kept verbatim, in order, none dropped or added
  *  c) every number in the tailored CV exists in the master (400K = 400,000; 1.5M = 1.5 million; "three" = 3)
- *  d) experience bullets, and bullets under an Achievements / Highlights section, carry a **bold** metric / outcome
  * A CV written in another language than English (`translated`) has translated headings, so a) and b) compare structure
- * instead of wording: the same number of sections, and every role's company and dates in order. c) and d) are unchanged.
+ * instead of wording: the same number of sections, and every role's company and dates in order. c) is unchanged.
  */
 
 export type CvSkeleton = { headings: string[]; roles: string[] };
@@ -13,7 +14,7 @@ export type CvSkeleton = { headings: string[]; roles: string[] };
 const ROLE_RE = /^###\s+(.+\|.+\|.*\b(?:19|20)\d{2}\b.*)$/;
 
 /** A "## " section whose bullets are synthesized per job and must be bolded, e.g. "KEY ACHIEVEMENTS", "Selected Highlights". */
-export const ACHIEVEMENTS_RE = /achievement|highlight/i;
+export const ACHIEVEMENTS_RE = /achievement|highlight|הישגים/i;
 
 /** The locked skeleton: top-level "## " headings and role header lines, in document order. */
 export function cvSkeleton(md: string): CvSkeleton {
@@ -71,25 +72,6 @@ export function ungroundedNumbers(master: string, generated: string): string[] {
   return [...bad];
 }
 
-/** Bullets inside role sections, or under an Achievements / Highlights "## " section, that lack a **bold** highlight. */
-/** `achievementsIndex`: for a translated CV, the position of the master's Achievements section among the "## " headings. */
-export function bulletsWithoutBold(generated: string, achievementsIndex = -1): string[] {
-  const missing: string[] = [];
-  let inRole = false;
-  let inAchievements = false;
-  let h2 = -1;
-  for (const line of stripComments(generated).split("\n")) {
-    if (/^#\s/.test(line)) inRole = inAchievements = false;
-    else if (/^##\s/.test(line)) {
-      inRole = false;
-      h2 += 1;
-      inAchievements = ACHIEVEMENTS_RE.test(line) || h2 === achievementsIndex;
-    } else if (/^###\s/.test(line)) inRole = ROLE_RE.test(line.trimEnd()); // a ### sub-heading stays inside its ## section
-    else if ((inRole || inAchievements) && /^\s*[-*+]\s+\S/.test(line) && !/\*\*[^*]+\*\*/.test(line)) missing.push(line.trim().replace(/^[-*+]\s+/, "").slice(0, 90));
-  }
-  return missing;
-}
-
 export type CvValidation = { ok: boolean; violations: string[] };
 
 /** "Company | Title | 2022-2026" -> "Company | 2022-2026": what must survive translation unchanged. */
@@ -100,9 +82,11 @@ const roleKey = (r: string) => {
 
 export function validateTailoredCv(masterMd: string, generatedMd: string, opts: { translated?: boolean } = {}): CvValidation {
   const violations: string[] = [];
-  const want = cvSkeleton(masterMd);
+  const layout=layoutFor(masterMd);
+  const want = cvSkeleton(layout.template);
   const got = cvSkeleton(generatedMd);
 
+  violations.push(...structureErrors(layout.template, generatedMd, opts.translated, layout.rules).map(message => "Required structure: " + message));
   if (opts.translated) {
     if (want.headings.length !== got.headings.length) {
       violations.push(`Keep exactly ${want.headings.length} top-level "## " sections, one per master section, in this order (translated): ${want.headings.map((h) => `"${h}"`).join(", ")}. Found ${got.headings.length}.`);
@@ -116,8 +100,6 @@ export function validateTailoredCv(masterMd: string, generatedMd: string, opts: 
     }
     const numbers = ungroundedNumbers(masterMd, generatedMd);
     if (numbers.length) violations.push(`Numbers that do not appear in the master CV (remove them or use the master's exact figures): ${numbers.join(", ")}.`);
-    const unbolded = bulletsWithoutBold(generatedMd, want.headings.findIndex((h) => ACHIEVEMENTS_RE.test(h)));
-    if (unbolded.length) violations.push(`Experience / achievement bullets missing their **bold** key metric/outcome: ${unbolded.map((b) => `"${b}"`).join("; ")}.`);
     return { ok: violations.length === 0, violations };
   }
 
@@ -138,7 +120,5 @@ export function validateTailoredCv(masterMd: string, generatedMd: string, opts: 
   }
   const numbers = ungroundedNumbers(masterMd, generatedMd);
   if (numbers.length) violations.push(`Numbers that do not appear in the master CV (remove them or use the master's exact figures): ${numbers.join(", ")}.`);
-  const unbolded = bulletsWithoutBold(generatedMd);
-  if (unbolded.length) violations.push(`Experience / achievement bullets missing their **bold** key metric/outcome: ${unbolded.map((b) => `"${b}"`).join("; ")}.`);
   return { ok: violations.length === 0, violations };
 }

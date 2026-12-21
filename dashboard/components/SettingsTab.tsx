@@ -1,5 +1,6 @@
 "use client";
 
+import { ResumeLayout } from "./ResumeLayout";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronDown, Circle, Copy, Download, FlaskConical, Loader2, Plus, Save, Trash2, Upload } from "lucide-react";
 import { Badge, Button, api } from "./ui";
@@ -199,7 +200,7 @@ export function SettingsTab({ onChanged }: { onChanged: () => void }) {
     <div className="mx-auto max-w-6xl space-y-4">
       <ReadinessBar onboarding={ob} onGo={goToSection} />
       <div className="grid items-start gap-5 md:grid-cols-[17.5rem_1fr]">
-        <nav className="sticky top-20 space-y-1 rounded-xl bg-white p-2 ring-1 ring-slate-200" aria-label="Settings sections">
+        <nav className="md:sticky md:top-20 space-y-1 rounded-xl bg-white p-2 ring-1 ring-slate-200" aria-label="Settings sections">
           {nav.map((n) => (
             <button
               key={n.id}
@@ -488,6 +489,7 @@ function MasterCvSection({ onSaved }: { onSaved: () => void }) {
       subtitle={state === "ok" ? "Your knowledge bank: every role, bullet and metric. The generator only selects from it." : "Not set up yet: upload your current CV to start."}
       defaultOpen={state !== "ok"}
     >
+      {saved && <ResumeLayout key={saved} master={saved} dirty={dirty}/>}
       <div className="flex flex-wrap items-center gap-2">
         <input
           ref={fileRef}
