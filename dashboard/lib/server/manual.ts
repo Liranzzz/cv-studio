@@ -93,10 +93,11 @@ export function fetchJobPage(url: string): Promise<{ company: string; title: str
   });
 }
 
-/** Best-effort role title from pasted JD text: the first short line that looks like a PM title. */
+/** Best-effort role title from pasted JD text: prefer explicit labels, then the first short line. */
 export function guessTitle(text: string): string {
   const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && l.length <= 100);
-  return lines.find((l) => /product (manager|lead|owner)|\bPM\b/i.test(l)) ?? lines[0] ?? "Product Manager";
+  const label = /^(?:job title|position|role|שם המשרה|תפקיד)\s*[:：]\s*(.+)$/i;
+  return lines.find((l) => label.test(l))?.match(label)?.[1] ?? lines[0] ?? "Application";
 }
 
 export type ManualCandidate = {

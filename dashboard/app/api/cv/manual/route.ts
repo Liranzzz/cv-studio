@@ -19,7 +19,7 @@ function target(folder: unknown, cvFile: unknown) {
   const filePath = safeFileInFolder(String(folder ?? ""), cvFile);
   const job = findJobForFolder(String(folder));
   if (!job?.jobText) throw new Error("No job description on file for this folder. Add it with Edit JD first.");
-  const title = job.title ?? (cvRoleLabel(cvFile).replace(/\bPM\b/, "Product Manager") || "Product Manager");
+  const title = job.title ?? (cvRoleLabel(cvFile) || "Application");
   return { filePath, job: { company: job.company, title, jobText: job.jobText } };
 }
 

@@ -113,7 +113,7 @@ export function cvCheckNote(v?: CvCheck | null): string {
 }
 
 /** Current CV file naming (CLAUDE.md §5.2): "{Full Name} CV Senior AI Product Manager.md", spaces only. */
-export const SPACE_NAMED_CV_RE = /^([^_\-]+ )?CV [A-Za-z ]+\.md$/;
+export const SPACE_NAMED_CV_RE = /^([^_\-]+ )?CV [\p{L}\p{M}\p{N} ]+\.md$/u;
 
 /** "Jane Doe CV Senior AI Product Manager.md" / "Liran_Zehavi_CV_-_Senior_AI_PM.md" / "cv_tailored_pango_pm.md" -> the role part. */
 export function cvRoleLabel(file: string): string {

@@ -13,10 +13,10 @@ import { SPACE_NAMED_CV_RE, cvRoleLabel } from "@/lib/types";
 
 const running = new Set<string>(); // one regeneration per folder at a time
 
-/** "Liran_Zehavi_CV_-_Senior_AI_PM.md" -> "Senior AI Product Manager" (title fallback when the JD has none). */
+/** "Liran_Zehavi_CV_-_Senior_AI_PM.md" -> "Senior AI PM" (title fallback when the JD has none). */
 function titleFromCvFile(file: string) {
   const label = cvRoleLabel(file).replace(/[_-]+/g, " ").trim();
-  return label.replace(/\bPM\b/, "Product Manager") || "Product Manager";
+  return label || "Application";
 }
 
 /**

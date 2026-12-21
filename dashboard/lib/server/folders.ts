@@ -18,7 +18,7 @@ const SKIP_DIRS = new Set(["dashboard", "ui", "scripts", "__pycache__", "venv", 
 // "cv_tailored_<company>_<role>.md".
 export const CV_FILE_RE = /^(?!cover[ _-]?letter|personal[ _-]?note)(?:.*[ _-])?cv(?:[ _-].*)?\.md$/i;
 /** Files named by the dashboard itself (CLAUDE.md §5.2, current and previous scheme); anything else matching CV_FILE_RE is an older CV. */
-export const CURRENT_CV_FILE_RE = new RegExp(`${SPACE_NAMED_CV_RE.source}|^.+_CV_-_.+\\.md$`);
+export const CURRENT_CV_FILE_RE = new RegExp(`${SPACE_NAMED_CV_RE.source}|^.+_CV_-_.+\\.md$`, "u");
 const ANY_CV_PDF_RE = /^(?!cover[ _-]?letter)(?:.*[ _-])?cv(?:[ _-].*)?\.pdf$/i; // also older "Name CV - X.pdf" files
 
 /** Resolve a company folder name from a request, refusing anything outside ~/CV. */
