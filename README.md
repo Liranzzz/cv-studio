@@ -1,13 +1,45 @@
 # CV Studio `v1.2.0`
-**Local-First AI Job Triage, Tailored CV Generator & Application Radar**
+**Local-First AI Job Triage, Fact-Locked CV Generator, Application Radar & Interview Suite**
 
 CV Studio is a private, local-first workbench for job seekers. Instead of uploading your personal career history to a third-party cloud service, everything runs locally on your computer (`http://localhost:3333`).
 
-It scans dozens of company career boards, helps you filter relevant roles in a clean daily inbox, tailors ATS-friendly PDF resumes grounded strictly in your real experience, and tracks your applications without manual spreadsheets.
+It scans dozens of company career boards, bypasses LinkedIn login walls via official ATS career pages, tailors ATS-friendly PDF resumes grounded strictly in your real experience, tracks applications without spreadsheets, and prepares & debriefs your interviews end-to-end.
 
 ---
 
-## Screenshots
+## Architecture & Closed-Loop Pipeline
+
+```mermaid
+flowchart LR
+    A[40+ ATS Boards & Gmail Label] -->|Zero-Token Scan| B(Daily Triage Inbox)
+    B -->|Approve Role| C[Fact-Locked CV Engine]
+    C -->|cvValidate.ts Guardrails| D[Clean ATS PDF + Dated Folder]
+    D -->|Confirm Applied| E(Applied Radar & 180d Cooldown)
+    E -->|Two-Stage Mail Sync| F[Interview Prep, HUD & Review]
+```
+
+### How Zero-Hallucination Fact-Locking Works
+AI is the core intelligence engine behind tailoring and interview prep—CV Studio wraps it in deterministic guardrails before saving or rendering any document:
+
+```text
+Master_CV.md (Locked Source of Truth)
+   │
+   ▼  LLM Tailoring (Dynamic depth & JD terminology alignment)
+Generated CV Markdown
+   │
+   ▼  cvValidate.ts (Zero-token post-generation audit)
+   ├── 1. Verifies all ## headings & role dates match Master_CV.md verbatim
+   ├── 2. Extracts all numbers, %, currencies & timeframes — flags any ungrounded metric
+   ├── 3. Enforces pure ASCII characters (e.g., AI, H.I.T.) & strips forbidden URLs
+   └── 4. Auto-runs one targeted repair pass if any check fails
+   │
+   ▼
+Production-Ready PDF (~/CV/<Company>/<Full Name> CV <Role>.pdf)
+```
+
+---
+
+
 
 > All data below is a fictional demo profile (Maya Ben-Ami and made-up companies). No real resumes, companies or interviews.
 
