@@ -209,6 +209,104 @@ def gmail_body(payload: dict) -> str:
     return clean_text("\n".join(plain), False) if plain else clean_text("\n".join(rich), True)
 
 
+# ---------- calendar invites (.ics) ----------
+# Interview emails often carry a text/calendar part (Google Calendar, Outlook, ATS schedulers). We only READ it to
+# learn the interview time; nothing is ever written to a calendar.
+def ics_time(line: str) -> datetime | None:
+    """DTSTART/DTEND line -> aware datetime. TZID via zoneinfo, trailing Z = UTC, floating = local. All-day -> None."""
+    head, _, value = line.partition(":")
+    value = value.strip()
+    if "VALUE=DATE" in head.upper() and "VALUE=DATE-TIME" not in head.upper():
+        return None
+    m = re.fullmatch(r"(\d{8})T(\d{4,6})(Z?)", value)
+    if not m:
+        return None
+    try:
+        dt = datetime.strptime(m.group(1) + m.group(2).ljust(6, "0"), "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+    if m.group(3):
+        return dt.replace(tzinfo=timezone.utc)
+    tzid = re.search(r"TZID=\"?([^;:\"]+)", head)
+    if tzid:
+        try:
+            from zoneinfo import ZoneInfo
+            return dt.replace(tzinfo=ZoneInfo(tzid.group(1).strip()))
+        except Exception:
+            pass  # Windows-style TZ names: fall back to local time
+    return dt.astimezone()
+
+
+def parse_ics(text: str) -> dict | None:
+    """First VEVENT of an invite -> {"start", "end", "summary"} (ISO), or None for cancellations / all-day / junk."""
+    if not text or "BEGIN:VEVENT" not in text:
+        return None
+    lines = re.sub(r"\r?\n[ \t]", "", text).splitlines()  # unfold continuation lines
+    if any(ln.strip().upper() == "METHOD:CANCEL" for ln in lines):
+        return None
+    event, inside = {}, False
+    for ln in lines:
+        u = ln.upper()
+        if u.startswith("BEGIN:VEVENT"):
+            inside = True
+        elif u.startswith("END:VEVENT"):
+            break
+        elif inside:
+            name = re.split(r"[;:]", u, maxsplit=1)[0]
+            if name in ("DTSTART", "DTEND", "SUMMARY", "STATUS") and name not in event:
+                event[name] = ln
+    if "CANCELLED" in event.get("STATUS", "").upper():
+        return None
+    start = ics_time(event.get("DTSTART", ""))
+    if not start:
+        return None
+    end = ics_time(event.get("DTEND", "")) or start + timedelta(minutes=45)
+    if end <= start:
+        end = start + timedelta(minutes=45)
+    summary = event.get("SUMMARY", "").partition(":")[2].replace("\\,", ",").strip()
+    return {"start": start.isoformat(), "end": end.isoformat(), "summary": summary[:200]}
+
+
+def gmail_invite(service, mid: str, payload: dict) -> dict | None:
+    """Parse a text/calendar part or .ics attachment of a Gmail message (inline data or attachmentId)."""
+    found = []
+
+    def walk(part):
+        mime = (part.get("mimeType") or "").lower()
+        if mime in ("text/calendar", "application/ics") or (part.get("filename") or "").lower().endswith(".ics"):
+            found.append(part)
+        for p in part.get("parts", []) or []:
+            walk(p)
+
+    walk(payload)
+    for part in found:
+        body = part.get("body", {})
+        data = body.get("data")
+        try:
+            if not data and body.get("attachmentId"):
+                data = service.users().messages().attachments().get(userId="me", messageId=mid, id=body["attachmentId"]).execute().get("data")
+            if data:
+                inv = parse_ics(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", errors="replace"))
+                if inv:
+                    return inv
+        except Exception:
+            continue
+    return None
+
+
+def imap_invite(msg) -> dict | None:
+    for part in msg.walk() if msg.is_multipart() else [msg]:
+        if part.get_content_type() in ("text/calendar", "application/ics") or (part.get_filename() or "").lower().endswith(".ics"):
+            try:
+                payload = part.get_payload(decode=True) or b""
+                inv = parse_ics(payload.decode(part.get_content_charset() or "utf-8", errors="replace"))
+                if inv:
+                    return inv
+            except Exception:
+                continue
+    return None
+
+
 def gmail_date(msg: dict) -> str:
     fallback = datetime.fromtimestamp(int(msg.get("internalDate", "0")) / 1000, timezone.utc)
     return to_iso(gmail_header(msg, "Date"), fallback)
@@ -310,7 +408,7 @@ def gmail_scan(cfg: dict, companies: list, processed: set) -> dict:
             emails.append({
                 "id": mid, "thread_id": msg.get("threadId"), "folder": company["folder"], "company": company["company"],
                 "from": gmail_header(msg, "From"), "subject": gmail_header(msg, "Subject"), "date": gmail_date(msg),
-                "text": text[:TEXT_LIMIT],
+                "text": text[:TEXT_LIMIT], "invite": gmail_invite(service, mid, msg.get("payload", {})),
             })
     return {"emails": emails, "scanned": len(ids), "already_processed": len(ids) - len(fresh)}
 
@@ -499,7 +597,7 @@ def imap_scan(cfg: dict, companies: list, processed: set) -> dict:
             emails.append({
                 "id": ids[uid], "thread_id": None, "folder": company["folder"], "company": company["company"],
                 "from": decode(msg.get("From")), "subject": decode(msg.get("Subject")), "date": to_iso(msg.get("Date")),
-                "text": text[:TEXT_LIMIT],
+                "text": text[:TEXT_LIMIT], "invite": imap_invite(msg),
             })
     return {"emails": emails, "scanned": len(heads), "already_processed": skipped}
 

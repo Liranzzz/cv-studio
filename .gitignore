@@ -31,6 +31,8 @@ _tracker_status.json
 _ignored_jobs.json
 _cooldown_history.json
 _gmail_sync_state.json
+interviews.json
+interview_learnings.json
 _ats_watchlist.json
 .env.local
 dashboard/.env.local

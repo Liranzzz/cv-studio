@@ -11,6 +11,7 @@ import { MASTER_CV_PATH } from "./settings";
 import { candidateName, readUserConfig } from "./userConfig";
 import { DEFAULT_LANG, isRtl, langName, type Lang } from "../languages";
 import { INTERVIEWER_NOTE_MAX, INTERVIEW_STAGES, type InterviewStage } from "../interviewStages";
+import { listInterviews, summarizeActiveLearnings } from "./interviewLoop";
 
 /** How each round reshapes the whole workspace (meta.sub, emergency card, tiles/cards and their order, questions, checklist, terms). */
 const STAGE_FOCUS: Record<InterviewStage, string> = {
@@ -84,7 +85,10 @@ export type PrepFocus = { stage?: InterviewStage; interviewerNote?: string };
 
 export function interviewPrepPrompt(folder: string, companyOverride?: string, lang: Lang = DEFAULT_LANG, focus: PrepFocus = {}): string {
   const L = langName(lang);
-  const round = roundRules(focus.stage, focus.interviewerNote);
+  // No round picked: use the stage of the next logged interview with this company (Gmail invite or "+ Log Interview Time").
+  const upcoming = listInterviews(folder).find((i) => Date.parse(i.endTime) > Date.now());
+  const round = roundRules(focus.stage ?? upcoming?.stage, focus.interviewerNote);
+  const lessons = summarizeActiveLearnings(folder).text;
   const x = prepInputs(folder, companyOverride);
   const cfg = readUserConfig();
   const name = candidateName(cfg);
@@ -141,8 +145,19 @@ Role: ${x.title}
 Application status: ${x.status}${x.appliedAt ? ` (applied ${x.appliedAt})` : ""}
 Round: ${round.roundLine}
 Interviewer: ${round.interviewerLine}
-</interview>
+${upcoming ? `Scheduled: ${new Date(upcoming.startTime).toString()}\n` : ""}</interview>
+${lessons ? `
+<lessons_from_previous_interviews note="The candidate's own post-interview debriefs. Use them to shape this prep.">
+${lessons}
+</lessons_from_previous_interviews>
 
+Lessons From Previous Interviews (apply them throughout the workspace):
+- Address every recurring stumble with a concrete, prepared answer or STAR story, so the gap does not repeat.
+- Reinforce the proven strengths: reuse the stories that landed and make them easy to reach.
+- Adapt the emergency card and the readiness checklist to counter the recurring communication triggers (e.g. a "pause, answer in 3 points" cue for rambling; "lead with the number" for missing metrics).
+- For a later round with the same company, build on what earlier rounds covered and on the planned focus; do not repeat ground already won.
+- Never copy these notes verbatim as facts about the candidate's experience; facts still come only from the CVs.
+` : ""}
 <job_description>
 ${x.jobText}
 </job_description>

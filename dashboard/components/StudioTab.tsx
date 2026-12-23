@@ -7,6 +7,7 @@ import { ManualAiPanel, manualDoneNote } from "./ManualAiPanel";
 import { Button, api, relativeTime } from "./ui";
 import { InterviewReviewView } from "./InterviewReviewView";
 import { useReviewJobsOptional } from "./ReviewJobs";
+import { DebriefDrawer, InterviewLoopStrip, useInterviewLoopOptional } from "./InterviewLoop";
 import { InterviewPrepView, NO_FOCUS, useInterviewPrep, type PrepFocus } from "./InterviewPrepButton";
 import { DocPanel, ExtrasCheckboxes, NO_EXTRAS, type ExtraOptions } from "./DocPanel";
 import { LangSelect } from "./LangSelect";
@@ -141,6 +142,19 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
     setMenuOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection?.folder]);
+
+  // Interview loop: "Generate Prep" / "Log Debrief" land on Interview Prep (declared after the stage effect so it wins).
+  const loop = useInterviewLoopOptional();
+  const loopReq = loop?.openRequest;
+  const [debrief, setDebrief] = useState<{ folder: string; interviewId?: string } | null>(null);
+  useEffect(() => {
+    if (loopReq && loopReq.folder === selection?.folder) {
+      setView("prep");
+      if (loopReq.target === "debrief") setDebrief({ folder: loopReq.folder, interviewId: loopReq.interviewId });
+      loop?.clearOpenRequest();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loopReq, selection?.folder]);
 
   // The Actions menu closes on an outside click or Escape.
   useEffect(() => {
@@ -714,14 +728,20 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
       </div>
 
       {current && (
-        <div className={`min-h-0 rounded-xl bg-slate-50 ring-1 ring-slate-200 ${view === "prep" ? "block" : "hidden"}`} role="tabpanel" aria-label="Interview Prep">
-          <InterviewPrepView prep={prep} company={company} lang={prepLang} onLangChange={setPrepLang} focus={prepFocus} onFocusChange={setPrepFocus} />
+        <div className={`min-h-0 flex-col rounded-xl bg-slate-50 ring-1 ring-slate-200 ${view === "prep" ? "flex" : "hidden"}`} role="tabpanel" aria-label="Interview Prep">
+          <InterviewLoopStrip folder={current.name} company={company} onDebrief={() => setDebrief({ folder: current.name })} />
+          <div className="min-h-0 flex-1">
+            <InterviewPrepView prep={prep} company={company} lang={prepLang} onLangChange={setPrepLang} focus={prepFocus} onFocusChange={setPrepFocus} />
+          </div>
         </div>
       )}
 
       {current && (
-        <div className={`min-h-0 rounded-xl bg-slate-50 ring-1 ring-slate-200 ${view === "review" ? "block" : "hidden"}`} role="tabpanel" aria-label="Interview Review">
-          <InterviewReviewView key={current.name} folder={current.name} company={company} active={view === "review"} />
+        <div className={`min-h-0 flex-col rounded-xl bg-slate-50 ring-1 ring-slate-200 ${view === "review" ? "flex" : "hidden"}`} role="tabpanel" aria-label="Interview Review">
+          <InterviewLoopStrip folder={current.name} company={company} onDebrief={() => setDebrief({ folder: current.name })} />
+          <div className="min-h-0 flex-1">
+            <InterviewReviewView key={current.name} folder={current.name} company={company} active={view === "review"} />
+          </div>
         </div>
       )}
 
@@ -741,6 +761,9 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
       )}
     </div>
     {prep.dialog}
+    {debrief && current && debrief.folder === current.name && (
+      <DebriefDrawer key={`${debrief.folder}:${debrief.interviewId ?? ""}`} folder={current.name} company={company} hasReview={completeReviews > 0} interviewId={debrief.interviewId} onClose={() => setDebrief(null)} />
+    )}
     </div>
   );
 }

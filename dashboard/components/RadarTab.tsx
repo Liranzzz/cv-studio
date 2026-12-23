@@ -4,6 +4,7 @@ import { Fragment, useMemo, useState } from "react";
 import { ExternalLink, Loader2, Mail, Search, Settings, X } from "lucide-react";
 import { COOLDOWN_DAYS, TRACKER_STATUSES, type CompanyFolder, type EmailInfo, type TrackerStatus } from "@/lib/types";
 import { InterviewPrepButton } from "./InterviewPrepButton";
+import { InterviewRowBadges, useInterviewLoopOptional } from "./InterviewLoop";
 import { Badge, Button, api, relativeTime } from "./ui";
 
 const EMAIL_PILL: Record<EmailInfo["signal"], { label: string; tone: "sky" | "violet" | "rose" }> = {
@@ -17,6 +18,7 @@ type SyncSummary = {
   matched: number;
   classified: { company: string; subject: string; signal: string; reason: string }[];
   updates: { folder: string; signal: string; statusFrom: string | null; statusTo: string | null }[];
+  interviews?: { company: string; startTime: string; created: boolean }[];
 };
 
 const STATUS_TONE: Record<string, "sky" | "emerald" | "violet" | "rose" | "slate"> = {
@@ -40,6 +42,7 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced, onFo
   const [query, setQuery] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [openEmail, setOpenEmail] = useState<string | null>(null);
+  const loop = useInterviewLoopOptional();
 
   async function syncGmail() {
     setSyncing(true);
@@ -51,9 +54,14 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced, onFo
         counts("INTERVIEW") && `🎉 ${counts("INTERVIEW")} interview`,
         counts("REJECTED") && `❌ ${counts("REJECTED")} rejected`,
       ].filter(Boolean);
+      const times = r.interviews ?? [];
+      if (times.length) void loop?.refresh();
       onSynced(
         `📬 Gmail synced: ${r.scanned} recent emails scanned, ${r.matched} matched your applications` +
-          (parts.length ? `, updated ${parts.join(" · ")}.` : ", no new application updates."),
+          (parts.length ? `, updated ${parts.join(" · ")}.` : ", no new application updates.") +
+          (times.length
+            ? ` ⏰ Saved ${times.length} interview time${times.length > 1 ? "s" : ""} (${times.map((t) => `${t.company} ${new Date(t.startTime).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`).join(", ")}).`
+            : ""),
         true,
       );
     } catch (e) {
@@ -177,6 +185,7 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced, onFo
                       {f.status === "Interviewing" && (
                         <InterviewPrepButton size="sm" showFile={false} folder={f.name} company={f.name.replace(/_/g, " ")} prepAt={f.prepAt} onChanged={onFoldersChanged} />
                       )}
+                      {f.status === "Interviewing" && <InterviewRowBadges folder={f.name} company={f.name.replace(/_/g, " ")} prepAt={f.prepAt} />}
                       {f.email && (
                         <button
                           onClick={() => setOpenEmail(openEmail === f.name ? null : f.name)}

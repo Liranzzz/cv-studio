@@ -7,10 +7,16 @@ import { CV_DIR, readTracker, writeTracker } from "./folders";
 import { llmJson } from "./llm";
 import { candidateName, readUserConfig } from "./userConfig";
 import { pythonBin } from "./python";
+import { upsertInterview } from "./interviewLoop";
+import { DEFAULT_DURATION_MIN } from "@/lib/interviewLoop";
+import { isInterviewStage, type InterviewStage } from "@/lib/interviewStages";
 
 const STATE_PATH = path.join(CV_DIR, "_gmail_sync_state.json");
 
-export type Stage1Email = { id: string; thread_id: string; folder: string; company: string; from: string; subject: string; date: string; text: string };
+export type Stage1Email = { id: string; thread_id: string; folder: string; company: string; from: string; subject: string; date: string; text: string;
+  /** Parsed .ics / Google Calendar invite attached to the email (sync_gmail.py), if any. */
+  invite?: { start: string; end: string; summary: string } | null;
+};
 type Signal = EmailSignal | "OTHER";
 
 /** Run ~/CV/sync_gmail.py (stage 1, zero tokens) and parse its one-line JSON output. */
@@ -58,8 +64,11 @@ const SCHEMA = {
           id: { type: "string" },
           signal: { type: "string", enum: ["RECEIVED", "INTERVIEW", "REJECTED", "OTHER"] },
           reason: { type: "string" },
+          startTime: { type: "string" },
+          endTime: { type: "string" },
+          stage: { type: "string", enum: ["hr", "hiring_manager", "professional", "executive", "unknown"] },
         },
-        required: ["id", "signal", "reason"],
+        required: ["id", "signal", "reason", "startTime", "endTime", "stage"],
         additionalProperties: false,
       },
     },
@@ -68,26 +77,34 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
+const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
 const INSTRUCTIONS = (name: string) => `You classify emails for ${name}'s job-application tracker. Each email below was matched to a company ${name} applied to.
 For each email, decide what it says about ${name}'s own application to THAT company:
 - RECEIVED: the company or its applicant tracking system confirms it received the application or that it is under review.
 - INTERVIEW: an invitation to an interview, call, assignment, or a request to schedule a next step.
 - REJECTED: the company decided not to move forward with the application (polite "thank you for your interest, we decided to..." emails are REJECTED).
 - OTHER: anything else, including newsletters, marketing, product sign-ups, job alerts, emails about a different company, or emails not about this application.
-When unsure, choose OTHER. Give a short reason (max 15 words) for each.`;
+When unsure, choose OTHER. Give a short reason (max 15 words) for each.
+For INTERVIEW emails that state a concrete date AND time for the interview, also fill:
+- startTime / endTime: ISO 8601 with UTC offset (e.g. 2026-12-24T14:00:00+02:00). Interpret times in the timezone the email states, else ${tz()}; resolve relative dates ("tomorrow", "Thursday") against the email's Date. Leave endTime "" if no end or duration is given.
+- stage: hr (recruiter / HR screen), hiring_manager, professional (technical / home assignment / deep-dive / panel), executive (VP / C-level / founder), or unknown.
+Otherwise (no concrete time, or not INTERVIEW) use "" for startTime and endTime and "unknown" for stage. Never invent a time.`;
 
 /** Stage 2: classify the matched emails in one request with structured output. */
-async function classify(emails: Stage1Email[]): Promise<Map<string, { signal: Signal; reason: string }>> {
+type Classified = { signal: Signal; reason: string; startTime?: string; endTime?: string; stage?: string };
+
+async function classify(emails: Stage1Email[]): Promise<Map<string, Classified>> {
   const list = emails
-    .map((e) => `<email id="${e.id}">\nTracked company: ${e.company}\nFrom: ${e.from}\nSubject: ${e.subject}\nDate: ${e.date}\n\n${e.text}\n</email>`)
+    .map((e) => `<email id="${e.id}">\nTracked company: ${e.company}\nFrom: ${e.from}\nSubject: ${e.subject}\nDate: ${e.date}${e.invite ? `\nCalendar invite attached: ${e.invite.summary || "(untitled)"}, ${e.invite.start} to ${e.invite.end}` : ""}\n\n${e.text}\n</email>`)
     .join("\n\n");
-  const parsed = await llmJson<{ results: { id: string; signal: Signal; reason: string }[] }>({
+  const parsed = await llmJson<{ results: ({ id: string } & Classified)[] }>({
     prompt: `${INSTRUCTIONS(candidateName())}\n\n${list}`,
     schema: SCHEMA,
     maxTokens: 16000,
     effort: "low",
   });
-  return new Map(parsed.results.map((r) => [r.id, { signal: r.signal, reason: r.reason }]));
+  return new Map(parsed.results.map(({ id, ...r }) => [id, r]));
 }
 
 type SyncState = { processed: Record<string, { folder: string; signal: Signal; date: string }>; last_sync: string | null };
@@ -108,7 +125,26 @@ export type SyncSummary = {
   matched: number;
   classified: { company: string; subject: string; signal: Signal; reason: string }[];
   updates: { folder: string; signal: EmailSignal; statusFrom: TrackerStatus | null; statusTo: TrackerStatus | null }[];
+  /** Interview times saved to interviews.json from invites / scheduling emails (no calendar is touched). */
+  interviews: { company: string; startTime: string; created: boolean }[];
 };
+
+const isoOrNull = (v: string | undefined) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+
+/**
+ * Interview time from an email: the attached invite wins, else the times the classifier read from the text.
+ * Sanity window: from a day before the email up to 90 days after it (filters hallucinated / stale dates).
+ */
+function interviewTime(e: Stage1Email, r: Classified): { start: string; end: string; stage?: InterviewStage } | null {
+  const start = isoOrNull(e.invite?.start) ?? isoOrNull(r.startTime);
+  if (!start) return null;
+  const sent = Date.parse(e.date) || Date.now();
+  const t = Date.parse(start);
+  if (t < sent - 86_400_000 || t > sent + 90 * 86_400_000) return null;
+  const endRaw = e.invite?.start ? isoOrNull(e.invite.end) : isoOrNull(r.endTime);
+  const end = endRaw && Date.parse(endRaw) > t ? endRaw : new Date(t + DEFAULT_DURATION_MIN * 60_000).toISOString();
+  return { start, end, stage: isInterviewStage(r.stage) ? r.stage : undefined };
+}
 
 /**
  * Full sync: stage 1 scan, stage 2 classification, then the tracker update. For each company the newest
@@ -119,14 +155,24 @@ export type SyncSummary = {
 export async function syncGmail(): Promise<SyncSummary> {
   const stage1 = await runSyncScript<{ emails: Stage1Email[]; scanned: number }>();
   const state = readState();
-  const summary: SyncSummary = { scanned: stage1.scanned, matched: stage1.emails.length, classified: [], updates: [] };
+  const summary: SyncSummary = { scanned: stage1.scanned, matched: stage1.emails.length, classified: [], updates: [], interviews: [] };
 
   if (stage1.emails.length) {
     const results = await classify(stage1.emails);
     const best = new Map<string, Stage1Email & { signal: EmailSignal }>();
     for (const e of stage1.emails) {
-      const r = results.get(e.id) ?? { signal: "OTHER" as Signal, reason: "not classified" };
+      const r: Classified = results.get(e.id) ?? { signal: "OTHER", reason: "not classified" };
       summary.classified.push({ company: e.company, subject: e.subject, signal: r.signal, reason: r.reason });
+      // Interview time: INTERVIEW emails, or any non-rejection carrying a calendar invite. Deduped per company + day.
+      if (r.signal === "INTERVIEW" || (e.invite && r.signal !== "REJECTED")) {
+        const when = interviewTime(e, r);
+        if (when) {
+          try {
+            const res = upsertInterview({ company: e.company, folder: e.folder, stage: when.stage, startTime: when.start, endTime: when.end, source: "gmail" });
+            if (res.changed) summary.interviews.push({ company: e.company, startTime: res.interview.startTime, created: res.created });
+          } catch {}
+        }
+      }
       state.processed[e.id] = { folder: e.folder, signal: r.signal, date: e.date };
       if (r.signal !== "OTHER" && e.date >= (best.get(e.folder)?.date ?? "")) best.set(e.folder, { ...e, signal: r.signal });
     }

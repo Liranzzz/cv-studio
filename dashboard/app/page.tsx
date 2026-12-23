@@ -10,6 +10,7 @@ import { SetupChecklist, type Onboarding } from "@/components/SetupChecklist";
 import { SAMPLE_JOB } from "@/lib/sampleJob";
 import { StudioTab, type Selection } from "@/components/StudioTab";
 import { useReviewJobs } from "@/components/ReviewJobs";
+import { InterviewBanner, useInterviewLoop } from "@/components/InterviewLoop";
 import { TriageTab, type GenState } from "@/components/TriageTab";
 import { NO_EXTRAS, type ExtraOptions } from "@/components/DocPanel";
 import { Button, LogoMark, api, relativeTime } from "@/components/ui";
@@ -225,6 +226,14 @@ export default function Home() {
     setTab("studio");
     setSelection((sel) => (sel?.folder === openRequest.folder ? sel : { folder: openRequest.folder, cvFile: f?.cvFiles[0] ?? sel?.cvFile ?? "" }));
   }, [openRequest, folders]);
+  // Interview loop "Generate Prep" / "Log Debrief": same jump; StudioTab opens the prep view (and the debrief drawer).
+  const loopOpen = useInterviewLoop().openRequest;
+  useEffect(() => {
+    if (!loopOpen) return;
+    const f = folders.find((x) => x.name === loopOpen.folder);
+    setTab("studio");
+    setSelection((sel) => (sel?.folder === loopOpen.folder ? sel : { folder: loopOpen.folder, cvFile: f?.cvFiles[0] ?? sel?.cvFile ?? "" }));
+  }, [loopOpen, folders]);
 
   const openEditor = useCallback((folder: string, cvFile: string, manual = false) => {
     setSelection({ folder, cvFile, ...(manual ? { manual } : {}) });
@@ -335,6 +344,7 @@ export default function Home() {
             </div>
           </div>
         )}
+        <InterviewBanner />
       </header>
 
       <main className="mx-auto max-w-[1600px] px-6 py-5">
