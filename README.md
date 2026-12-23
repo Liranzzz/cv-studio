@@ -14,9 +14,14 @@ flowchart LR
     A[40+ ATS Boards & Gmail Label] -->|Zero-Token Scan| B(Daily Triage Inbox)
     B -->|Approve Role| C[Fact-Locked CV Engine]
     C -->|cvValidate.ts Guardrails| D[Clean ATS PDF + Dated Folder]
-    D -->|Confirm Applied| E(Applied Radar & 180d Cooldown)
-    E -->|Two-Stage Mail Sync| F[Interview Prep, HUD & Review]
+    D -->|Confirm Applied| E(Applied Radar: 180d Cooldown & Mail Sync)
+    E -->|Invite Parsing / Logged Time| F[Proactive Interview Loop: T-24h / T-2h Prep + InterviewHUD]
+    F -->|Interview Ends| G[T+5m Debrief & Interview Review]
+    G -->|summarizeActiveLearnings| H(Cross-Interview Learning Loop)
+    H -.->|Lessons From Previous Interviews| F
 ```
+
+`Job Discovery (40+ ATS Boards & Gmail Label) → Daily Triage → Fact-Locked CV Tailoring → Applied Radar (180d Cooldown & Mail Sync) → Proactive Interview Loop (T-24h / T-2h Prep Surfacing + InterviewHUD) → T+5m Debrief & Interview Review → Cross-Interview Learning Loop`
 
 ### How Zero-Hallucination Fact-Locking Works
 AI is the core intelligence engine behind tailoring and interview prep—CV Studio wraps it in deterministic guardrails before saving or rendering any document:
@@ -81,6 +86,15 @@ The dashboard is organized into **4 tabs**:
 ### 3. Applied Radar (Pipeline & Cooldown Tracker)
 * **Draft vs. Applied Protection:** Generating a CV saves a **Draft** first so you never accidentally lock yourself out of a company before submitting. Once you mark a role **Applied**, a **180-day cooldown** prevents duplicate applications.
 * **Automatic Status Updates:** Tracks `Draft`, `Applied`, `Interviewing`, `Rejected`, and `Archived` statuses alongside the exact CV version sent.
+* **Interviewing rows:** show the next interview time, **`Open Prep 🎯`** in the last 24 hours, **`Log Debrief 📝`** once the call is over, and **`+ Log Interview Time`** when no time is known yet.
+
+### Proactive Interview Loop & Cross-Interview Learning System
+Interview times are plain timestamps used to surface the right thing at the right moment. There is no calendar grid, and nothing is ever written to an external calendar.
+
+* **Automatic Invite Parsing & Manual Time Logging (Zero Calendar-Grid Clutter):** `sync_gmail.py` parses attached `.ics` calendar invites (handling time zones, UTC, all-day and cancelled events) and the Gmail sync also reads interview times and stages from interview emails. Attached invites are preferred over email text, and a missing end time defaults to 45 minutes. Times are stored in `interviews.json`, one entry per company per day, and a synced time never overwrites one you logged yourself. You can log or change a time anytime with **`+ Log Interview Time`** (date, time, stage) in Applied Radar or on the Interview Prep / Interview Review tabs.
+* **Timely Prep Reminders (`T-24h` & `T-2h`):** From 24 hours before an interview, a banner at the top of the dashboard (marked urgent in the final 2 hours) offers **`Open Interview Prep 🎯`** (or **`Generate Prep`** when none exists), **`Open Sent CV PDF 📄`**, and a one-line **Confidence & Focus Anchor** synthesized from your past debriefs. Banners can be dismissed for the session.
+* **`T+5m` Post-Interview Debrief & Cross-Interview Learning Loop (`interview_learnings.json`):** From 5 minutes after the interview ends, a banner opens the **Post-Interview Debrief & Learnings 📝** drawer: quick trigger chips (e.g. "Rambled on long answers", "Missing numbers / metrics"), three concise fields (what went well, where you stumbled, focus for the next round), and **`Pull from Interview Review 🎙️`** to copy fields from a finished review with zero AI calls. Logged wins, stumbles and communication triggers feed `summarizeActiveLearnings()`, so future **Interview Prep** workspaces automatically address recurring gaps, reuse proven stories, build on earlier rounds with the same company, and adapt the emergency card and readiness checklist.
+* **Native macOS Notifications:** Optional local notifications fire once at `T-2h` before and `T+5m` after each interview (checked every minute by the dashboard server, so no browser tab needs to be open). Disable them anytime with `"interview_notifications": false` in `user_config.json`.
 
 ### 4. Settings (2-Step Quick Setup)
 * Organized into a calm sidebar with **Advanced Options** tucked away until you need them:
@@ -167,7 +181,7 @@ To start the dashboard any time later:
 
 ## 6. Privacy, Cost & License
 
-* **100% Local & Git-Ignored Personal Data:** `Master_CV.md`, `CLAUDE.md`, `user_config.json`, `dashboard/.env.local`, and all `<Company>/` folders stay strictly on your disk and are excluded from Git.
+* **100% Local & Git-Ignored Personal Data:** `Master_CV.md`, `CLAUDE.md`, `user_config.json`, `interviews.json`, `interview_learnings.json`, `dashboard/.env.local`, and all `<Company>/` folders stay strictly on your disk and are excluded from Git.
 * **Anonymous usage pulse (on by default, one click to turn off):** CV Studio counts a few events (app started, scan completed, CV generated, application marked applied, interview prep generated, interview reviewed, Gmail synced) with a random install ID, the app version, the OS and non-identifying details (AI provider type, language codes, interview stage). It never sends names, emails, CVs, job descriptions, company names, URLs or notes, and never blocks the app (2-second timeout, silent failure). Turn it off in **Settings → Privacy & Feedback**, or set `"telemetry_enabled": false` in `user_config.json`.
 * **Cost:** Free & Open Source (**MIT License**). You pay $0 in Manual/Ollama/Free-Tier modes, or pennies per CV if using paid API keys.
 * **Feedback & Ideas:** Click **Feedback & Ideas** in the app header/footer or open an issue on [GitHub Issues](https://github.com/Liranzzz/cv-studio/issues).
