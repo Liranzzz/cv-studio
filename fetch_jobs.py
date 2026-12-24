@@ -262,7 +262,7 @@ def get_cooldown_companies() -> dict:
         return cooldowns
     tracker = load_tracker()
 
-    skip_dirs = {"dashboard", "ui", "scripts", "__pycache__", "venv", ".venv", "node_modules", "community_watchlists", "interview_prep"}
+    skip_dirs = {"dashboard", "ui", "scripts", "__pycache__", "venv", ".venv", "node_modules", "community_watchlists", "interview_prep", "recordings"}
     for entry in CV_DIR.iterdir():
         if entry.is_dir() and not entry.name.startswith((".", "_")) and entry.name.lower() not in skip_dirs:
             status, applied_at = tracker.get(entry.name, (None, None))
