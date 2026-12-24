@@ -49,6 +49,7 @@ from google.oauth2.credentials import Credentials
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv_config  # noqa: E402  (~/CV/user_config.json: filters + job sources)
@@ -745,6 +746,37 @@ def extract_urls_from_html(html: str) -> list:
     return list(dict.fromkeys(urls))
 
 
+GMAIL_SCAN_CACHE = CV_DIR / ".gmail_scanned_ids.json"
+GMAIL_SCAN_CACHE_MAX = 2000
+GMAIL_GET_PACING_S = 0.15
+
+
+def _load_gmail_scan_cache() -> dict:
+    """{message_id: {"urls": [...], "at": iso}} for alert emails parsed in earlier runs (insertion-ordered, oldest first)."""
+    try:
+        data = json.loads(GMAIL_SCAN_CACHE.read_text(encoding="utf-8"))
+        ids = data.get("ids") if isinstance(data, dict) else None
+        return dict(ids) if isinstance(ids, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_gmail_scan_cache(cache: dict) -> None:
+    items = list(cache.items())[-GMAIL_SCAN_CACHE_MAX:]  # keep the newest 2,000
+    try:
+        tmp = GMAIL_SCAN_CACHE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"ids": dict(items)}), encoding="utf-8")
+        tmp.replace(GMAIL_SCAN_CACHE)
+    except OSError as e:
+        print(f"Could not save the Gmail scan cache: {e}")
+
+
+def _is_gmail_quota_error(e: "HttpError") -> bool:
+    status = getattr(getattr(e, "resp", None), "status", None)
+    detail = f"{e} {getattr(e, 'content', b'')!r}"
+    return status in (403, 429) and any(k in detail for k in ("rateLimitExceeded", "userRateLimitExceeded", "Quota exceeded", "quotaExceeded"))
+
+
 def fetch_gmail_job_urls() -> list:
     # An expired/revoked token (invalid_grant) can surface at the explicit refresh or lazily on any .execute().
     try:
@@ -763,12 +795,17 @@ def _fetch_gmail_job_urls() -> list:
     label = GMAIL_ALERTS_LABEL.replace(" ", "-")  # Gmail search syntax: spaces in label names become dashes
     query = f'(label:{label} OR subject:"Product Manager" OR subject:"job alert") newer_than:{EMAIL_LOOKBACK_DAYS}d'
     messages, page_token = [], None
-    while True:
-        results = service.users().messages().list(userId="me", q=query, maxResults=100, pageToken=page_token).execute()
-        messages.extend(results.get("messages", []))
-        page_token = results.get("nextPageToken")
-        if not page_token or len(messages) >= 300:
-            break
+    try:
+        while True:
+            results = service.users().messages().list(userId="me", q=query, maxResults=100, pageToken=page_token).execute()
+            messages.extend(results.get("messages", []))
+            page_token = results.get("nextPageToken")
+            if not page_token or len(messages) >= 300:
+                break
+    except HttpError as e:
+        if not _is_gmail_quota_error(e):
+            raise
+        print("⚠️ Gmail API per-minute quota reached — using alerts collected so far and continuing ATS scan...")
 
     def walk(part, out):
         data = (part.get("body") or {}).get("data")
@@ -777,23 +814,49 @@ def _fetch_gmail_job_urls() -> list:
         for sub in part.get("parts") or []:
             walk(sub, out)
 
-    found_urls = []
-    for msg_meta in messages:
-        if STOP.is_set():
-            break
-        msg = service.users().messages().get(userId="me", id=msg_meta["id"], format="full").execute()
-        bodies = []
-        walk(msg.get("payload", {}), bodies)
-        try:
-            alert_at = datetime.fromtimestamp(int(msg.get("internalDate", "0")) / 1000, timezone.utc).isoformat()
-        except (TypeError, ValueError):
-            alert_at = None
-        for body in bodies:
-            for u in extract_urls_from_html(body):
-                found_urls.append(u)
-                if alert_at and alert_at > GMAIL_URL_DATES.get(u, ""):
-                    GMAIL_URL_DATES[u] = alert_at
+    # Messages parsed by earlier runs are served from the cache (no messages.get call), so repeated scans stay far
+    # below Gmail's per-minute "Total Query Cost" quota.
+    cache = _load_gmail_scan_cache()
+    found_urls, fetched, cached = [], 0, 0
 
+    def record(urls, alert_at):
+        for u in urls:
+            found_urls.append(u)
+            if alert_at and alert_at > GMAIL_URL_DATES.get(u, ""):
+                GMAIL_URL_DATES[u] = alert_at
+
+    try:
+        for msg_meta in messages:
+            if STOP.is_set():
+                break
+            mid = msg_meta["id"]
+            hit = cache.get(mid)
+            if hit is not None:
+                cached += 1
+                record(hit.get("urls") or [], hit.get("at"))
+                continue
+            if fetched:
+                time.sleep(GMAIL_GET_PACING_S)
+            msg = service.users().messages().get(userId="me", id=mid, format="full").execute()
+            fetched += 1
+            bodies = []
+            walk(msg.get("payload", {}), bodies)
+            try:
+                alert_at = datetime.fromtimestamp(int(msg.get("internalDate", "0")) / 1000, timezone.utc).isoformat()
+            except (TypeError, ValueError):
+                alert_at = None
+            urls = list(dict.fromkeys(u for body in bodies for u in extract_urls_from_html(body)))
+            record(urls, alert_at)
+            cache[mid] = {"urls": urls, "at": alert_at}
+    except HttpError as e:
+        if not _is_gmail_quota_error(e):
+            raise
+        print("⚠️ Gmail API per-minute quota reached — using alerts collected so far and continuing ATS scan...")
+    finally:
+        _save_gmail_scan_cache(cache)
+
+    if cached:
+        print(f"Gmail: {fetched} new emails fetched, {cached} already scanned (cached).")
     unique_urls = list(dict.fromkeys(found_urls))
     print(f"Found {len(unique_urls)} unique job URLs across {len(messages)} emails.")
     return unique_urls
