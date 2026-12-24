@@ -139,6 +139,10 @@ export function updateInterview(id: string, patch: Partial<Pick<Interview, "stag
   }
   if (patch.startTime !== undefined) {
     if (!validIso(patch.startTime)) throw new Error("Invalid start time");
+    const day = localDate(patch.startTime);
+    if (all.some((i) => i.id !== id && i.folder === it.folder && validIso(i.startTime) && localDate(i.startTime) === day)) {
+      throw new Error("Another interview with this company is already logged that day. Edit that one instead.");
+    }
     const dur = Date.parse(it.endTime) - Date.parse(it.startTime);
     it.startTime = new Date(patch.startTime).toISOString();
     it.endTime = new Date(Date.parse(it.startTime) + (dur > 0 ? dur : DEFAULT_DURATION_MIN * 60_000)).toISOString();
@@ -149,6 +153,8 @@ export function updateInterview(id: string, patch: Partial<Pick<Interview, "stag
     it.endTime = new Date(patch.endTime).toISOString();
   }
   if (patch.debriefed !== undefined) it.debriefed = Boolean(patch.debriefed);
+  // A time or stage the user edited is theirs: a later Gmail sync must not overwrite it.
+  if (patch.startTime !== undefined || patch.endTime !== undefined || patch.stage !== undefined) it.source = "manual";
   writeArray(INTERVIEWS_PATH, all);
   return it;
 }

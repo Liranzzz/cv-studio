@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Clock, FileText, Loader2, Mic, Plus, Target, Trash2, X } from "lucide-react";
+import { Clock, FileText, Loader2, Mic, Pencil, Plus, Trash2, X } from "lucide-react";
 import {
   TRIGGER_CHIPS,
   relativeTo,
@@ -163,27 +163,61 @@ function DismissX({ onClick }: { onClick: () => void }) {
   );
 }
 
-// ---------- "+ Log Interview Time" ----------
+// ---------- "+ Log Interview Time" / edit a logged interview ----------
 const pad = (n: number) => String(n).padStart(2, "0");
 const toDateInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const toTimeInput = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-/** Small popover: date, time, stage. Saves a timestamp only (nothing is added to any calendar). */
-export function LogInterviewButton({ folder, company, size = "sm", label = "+ Log Interview Time" }: { folder: string; company: string; size?: "sm" | "md"; label?: string }) {
+/**
+ * Small popover: date, time, stage. Saves a timestamp only (nothing is added to any calendar).
+ * Without `interview` it logs a new round (POST); with one it shows the saved time as a clickable pill and
+ * edits that entry in place (PATCH, never a duplicate) or removes it (DELETE).
+ */
+export function InterviewTimeEditor({
+  folder,
+  company,
+  interview,
+  size = "sm",
+  label = "+ Log Interview Time",
+}: {
+  folder: string;
+  company: string;
+  interview?: Interview | null;
+  size?: "sm" | "md";
+  label?: string;
+}) {
   const loop = useInterviewLoopOptional();
   const [open, setOpen] = useState(false);
-  const tomorrow = new Date(Date.now() + 86_400_000);
-  const [date, setDate] = useState(toDateInput(tomorrow));
+  const [date, setDate] = useState("");
   const [time, setTime] = useState("10:00");
   const [stage, setStage] = useState<InterviewStage | "">("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"save" | "remove" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   // Fixed-position popover so table rows / scroll panes (overflow-hidden) never clip it.
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  function toggle() {
+    if (open) return setOpen(false);
+    // Pre-fill from the saved interview (in local time), else tomorrow 10:00 with an automatic stage.
+    if (interview) {
+      const d = new Date(interview.startTime);
+      setDate(toDateInput(d));
+      setTime(toTimeInput(d));
+      setStage(interview.stage);
+    } else {
+      setDate(toDateInput(new Date(Date.now() + 86_400_000)));
+      setTime("10:00");
+      setStage("");
+    }
+    setError(null);
+    setOpen(true);
+  }
+
   useEffect(() => {
     if (!open) return;
     const r = ref.current?.getBoundingClientRect();
-    if (r) setPos({ top: Math.min(r.bottom + 6, window.innerHeight - 300), left: Math.max(8, Math.min(r.right - 288, window.innerWidth - 296)) });
+    if (r) setPos({ top: Math.min(r.bottom + 6, window.innerHeight - 320), left: Math.max(8, Math.min(r.right - 288, window.innerWidth - 296)) });
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     const onScroll = (e: Event) => !ref.current?.contains(e.target as Node) && setOpen(false);
@@ -198,50 +232,81 @@ export function LogInterviewButton({ folder, company, size = "sm", label = "+ Lo
   }, [open]);
   if (!loop) return null;
 
-  async function save() {
-    const start = new Date(`${date}T${time}`);
-    if (Number.isNaN(start.getTime())) return setError("Pick a date and time.");
-    setBusy(true);
+  async function run(kind: "save" | "remove", fn: () => Promise<unknown>) {
+    setBusy(kind);
     setError(null);
     try {
-      await api("/api/interviews", { method: "POST", json: { kind: "interview", folder, company, startTime: start.toISOString(), ...(stage ? { stage } : {}) } });
+      await fn();
       await loop!.refresh();
       setOpen(false);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
+  function save() {
+    const start = new Date(`${date}T${time}`);
+    if (Number.isNaN(start.getTime())) return setError("Pick a date and time.");
+    return run("save", () =>
+      interview
+        ? api("/api/interviews", { method: "PATCH", json: { id: interview.id, startTime: start.toISOString(), ...(stage ? { stage } : {}) } })
+        : api("/api/interviews", { method: "POST", json: { kind: "interview", folder, company, startTime: start.toISOString(), ...(stage ? { stage } : {}) } }),
+    );
+  }
+
+  const remove = () => interview && run("remove", () => api("/api/interviews", { method: "DELETE", json: { id: interview.id } }));
+
   return (
     <div className="relative" ref={ref}>
-      <Button size={size} variant="ghost" onClick={() => setOpen((o) => !o)} title={`Log when your next ${company} interview is (no calendar event is created)`}>
-        <Clock className="size-3.5" /> {label}
-      </Button>
+      {interview ? (
+        <button
+          onClick={toggle}
+          className="group/edit inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700 ring-1 ring-inset ring-violet-200 transition hover:bg-violet-100 hover:ring-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-300"
+          title={`${stageLabel(interview.stage)} · ${new Date(interview.startTime).toLocaleString()} (${interview.source === "gmail" ? "from Gmail" : "logged by you"}). Click to edit or remove.`}
+        >
+          ⏰ {whenLabel(interview.startTime)} · {stageShort(interview.stage)} · {relativeTo(interview.startTime)}
+          <Pencil className="size-3 opacity-50 transition group-hover/edit:opacity-100" aria-label="Edit" />
+        </button>
+      ) : (
+        <Button size={size} variant="ghost" onClick={toggle} title={`Log when your next ${company} interview is (no calendar event is created)`}>
+          <Clock className="size-3.5" /> {label}
+        </Button>
+      )}
       {open && pos && (
-        <div style={{ top: pos.top, left: pos.left }} className="fixed z-50 w-72 space-y-2.5 rounded-xl bg-white p-3 text-sm shadow-lg ring-1 ring-slate-200">
-          <p className="font-semibold text-slate-900">Next interview with {company}</p>
+        <div style={{ top: pos.top, left: pos.left }} className="fixed z-50 w-72 space-y-2.5 rounded-xl bg-white p-3 text-sm shadow-lg ring-1 ring-slate-200" role="dialog" aria-label="Interview time">
+          <p className="font-semibold text-slate-900">{interview ? `Edit interview · ${company}` : `Next interview with ${company}`}</p>
           <div className="flex gap-2">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 outline-none focus:border-sky-400" aria-label="Interview date" />
             <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="w-24 rounded-lg border border-slate-200 px-2 py-1 outline-none focus:border-sky-400" aria-label="Interview time" />
           </div>
           <select value={stage} onChange={(e) => setStage(e.target.value as InterviewStage | "")} className="w-full rounded-lg border border-slate-200 px-2 py-1 outline-none focus:border-sky-400" aria-label="Interview stage">
-            <option value="">Stage: next round (auto)</option>
+            {!interview && <option value="">Stage: next round (auto)</option>}
             {INTERVIEW_STAGES.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
               </option>
             ))}
           </select>
-          <p className="text-xs text-slate-500">Timestamp only: you get a prep nudge the day before and 2 hours before, and a debrief nudge after. Nothing goes to your calendar.</p>
+          <p className="text-xs text-slate-500">
+            {interview
+              ? "Changing the time resets its reminders. Nothing goes to your calendar."
+              : "Timestamp only: you get a prep nudge the day before and 2 hours before, and a debrief nudge after. Nothing goes to your calendar."}
+          </p>
           {error && <p className="text-xs text-rose-700">{error}</p>}
-          <div className="flex justify-end gap-2">
+          <div className="flex items-center gap-2">
+            {interview && (
+              <Button size="sm" variant="danger" onClick={remove} disabled={busy !== null} title="Remove this interview entry">
+                {busy === "remove" ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />} Remove
+              </Button>
+            )}
+            <span className="ml-auto" />
             <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" onClick={save} disabled={busy}>
-              {busy && <Loader2 className="size-3.5 animate-spin" />} Save
+            <Button size="sm" variant="primary" onClick={save} disabled={busy !== null}>
+              {busy === "save" && <Loader2 className="size-3.5 animate-spin" />} Save
             </Button>
           </div>
         </div>
@@ -250,7 +315,7 @@ export function LogInterviewButton({ folder, company, size = "sm", label = "+ Lo
   );
 }
 
-/** Radar row badges: the next interview time, "Open Prep 🎯" when it's close, "Log Debrief 📝" once it's over. */
+/** Radar row badges: the next interview time (click to edit), "Open Prep 🎯" when it's close, "Log Debrief 📝" once it's over. */
 export function InterviewRowBadges({ folder, company, prepAt }: { folder: string; company: string; prepAt: string | null }) {
   const loop = useInterviewLoopOptional();
   if (!loop) return null;
@@ -258,11 +323,7 @@ export function InterviewRowBadges({ folder, company, prepAt }: { folder: string
   const soon = upcoming && Date.parse(upcoming.startTime) - Date.now() <= 24 * 3_600_000 && Date.parse(upcoming.startTime) > Date.now();
   return (
     <>
-      {upcoming && (
-        <Badge tone="violet" title={`${stageLabel(upcoming.stage)} · ${new Date(upcoming.startTime).toLocaleString()} (${upcoming.source === "gmail" ? "from Gmail" : "logged by you"})`}>
-          ⏰ {whenLabel(upcoming.startTime)} · {relativeTo(upcoming.startTime)}
-        </Badge>
-      )}
+      <InterviewTimeEditor key={upcoming?.id ?? "new"} folder={folder} company={company} interview={upcoming} />
       {soon && (
         <button
           onClick={() => (prepAt ? window.open(`/api/cv/interview-prep?folder=${encodeURIComponent(folder)}`, "_blank", "noreferrer") : loop.requestOpen(folder, "prep", upcoming.id))}
@@ -277,7 +338,6 @@ export function InterviewRowBadges({ folder, company, prepAt }: { folder: string
           <Badge tone="fuchsia">Log Debrief 📝</Badge>
         </button>
       )}
-      {!upcoming && <LogInterviewButton folder={folder} company={company} />}
     </>
   );
 }
@@ -471,14 +531,17 @@ export function InterviewLoopStrip({ folder, company, onDebrief }: { folder: str
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2 text-xs text-slate-600">
       {upcoming ? (
-        <span className="inline-flex items-center gap-1.5">
-          <Target className="size-3.5 text-violet-600" />
-          Next: <b className="font-semibold text-slate-800">{stageLabel(upcoming.stage)}</b> · {whenLabel(upcoming.startTime)} ({relativeTo(upcoming.startTime)})
-        </span>
+        <>
+          <span className="text-slate-500">Next:</span>
+          <InterviewTimeEditor key={upcoming.id} folder={folder} company={company} interview={upcoming} />
+          <InterviewTimeEditor key="new" folder={folder} company={company} label="+ Add Another Round" />
+        </>
       ) : (
-        <span className="text-slate-400">No interview time logged</span>
+        <>
+          <span className="text-slate-400">No interview time logged</span>
+          <InterviewTimeEditor key="new" folder={folder} company={company} />
+        </>
       )}
-      <LogInterviewButton folder={folder} company={company} label={upcoming ? "Change / add time" : "+ Log Interview Time"} />
       <span className="ml-auto inline-flex items-center gap-2">
         {learned > 0 && (
           <span className="inline-flex items-center gap-1 text-slate-500" title="Debriefs feed the next Interview Prep">
