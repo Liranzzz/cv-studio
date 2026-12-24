@@ -105,14 +105,14 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced, onFo
       </div>
 
       <div className="overflow-hidden rounded-xl bg-white ring-1 ring-slate-200">
-        <table className="w-full text-sm">
+        <table className="w-full table-fixed text-sm">
           <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr>
-              <th className="px-4 py-2.5">Company</th>
-              <th className="px-4 py-2.5">Applied date</th>
-              <th className="w-[32%] px-4 py-2.5">180-day cooldown remaining</th>
-              <th className="px-4 py-2.5">Files</th>
-              <th className="px-4 py-2.5">Status</th>
+              <th className="w-[18%] px-4 py-2.5">Company</th>
+              <th className="w-[11%] px-4 py-2.5">Applied date</th>
+              <th className="w-[22%] px-4 py-2.5">180-day cooldown remaining</th>
+              <th className="w-[11%] px-4 py-2.5">Files</th>
+              <th className="w-[38%] px-4 py-2.5">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -122,24 +122,41 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced, onFo
               const remaining = Math.max(0, COOLDOWN_DAYS - days);
               const pct = Math.min(100, (days / COOLDOWN_DAYS) * 100);
               // The whole row opens the job in CV Studio (all lifecycle tabs); inline controls stop propagation.
-              const open = f.cvFiles[0] ? () => onOpenEditor(f.name, f.cvFiles[0]) : null;
+              // Folders without a tailored .md (e.g. a PDF-only import) still open: Interview Prep / Review / Outreach work per folder.
+              const open = () => onOpenEditor(f.name, f.cvFiles[0] ?? "");
               return (
                 <Fragment key={f.name}>
                 <tr
-                  className={open ? "group cursor-pointer transition-colors hover:bg-sky-50/70 focus-visible:bg-sky-50/70 focus-visible:outline-none" : ""}
-                  onClick={open ?? undefined}
-                  onKeyDown={open ? (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } } : undefined}
-                  tabIndex={open ? 0 : undefined}
-                  title={open ? `Open ${f.name.replace(/_/g, " ")} in CV Studio` : undefined}
+                  className="group cursor-pointer transition-colors hover:bg-sky-50/70 focus-visible:bg-sky-50/70 focus-visible:outline-none"
+                  onClick={open}
+                  onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } }}
+                  tabIndex={0}
+                  title={`Open ${f.name.replace(/_/g, " ")} in CV Studio`}
                 >
                   <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className={`font-medium text-slate-900 ${open ? "group-hover:text-sky-700" : ""}`}>{f.name.replace(/_/g, " ")}</span>
-                      {open && (
-                        <span className="text-xs font-medium text-sky-600 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden>
-                          Open →
-                        </span>
-                      )}
+                    <div className="flex min-w-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          open();
+                        }}
+                        className="min-w-0 truncate text-left font-semibold text-slate-900 hover:text-indigo-600 hover:underline focus:outline-none focus-visible:text-indigo-600 focus-visible:underline"
+                        title={`Open ${f.name.replace(/_/g, " ")} in CV Studio`}
+                      >
+                        {f.name.replace(/_/g, " ")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          open();
+                        }}
+                        className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200 transition hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+                        aria-label={`Open ${f.name.replace(/_/g, " ")} in CV Studio`}
+                      >
+                        Studio ↗
+                      </button>
                     </div>
                   </td>
                   <td className="px-4 py-2.5 tabular-nums text-slate-600" title={f.status === null ? "No tracker entry: dated from the folder" : undefined}>
@@ -167,7 +184,7 @@ export function RadarTab({ folders, onStatusChange, onOpenEditor, onSynced, onFo
                   </td>
                   <td className="px-4 py-2.5">
                     {/* Status, Interview Prep and email controls keep working without opening the job. */}
-                    <div className="flex w-fit items-center gap-2 cursor-auto" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                    <div className="flex cursor-auto flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                       <select
                         value={f.status ?? ""}
                         onChange={(e) => onStatusChange(f.name, e.target.value as TrackerStatus | "")}

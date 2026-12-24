@@ -179,8 +179,16 @@ export function StudioTab({ folders, selection, onSelect, onStatusChange, onFold
 
   const load = useCallback(async (s: NonNullable<Selection>) => {
     loadedKeyRef.current = `${s.folder}/${s.cvFile}`;
-    setBusy("load");
     setMessage(null);
+    if (!s.cvFile) {
+      // Opened from Applied Radar for a folder with no tailored .md CV: the other tabs still work.
+      setMarkdown("");
+      setSaved("");
+      setHasPdf(false);
+      setMessage({ tone: "error", text: "No tailored CV (.md) in this folder. Interview Prep, Interview Review and Outreach still work." });
+      return;
+    }
+    setBusy("load");
     try {
       const data = await api<{ markdown: string; hasPdf: boolean }>(
         `/api/cv?folder=${encodeURIComponent(s.folder)}&file=${encodeURIComponent(s.cvFile)}`,
