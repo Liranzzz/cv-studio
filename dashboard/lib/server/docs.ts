@@ -86,7 +86,7 @@ ${masterCv}
 </master_cv>
 
 ${tailoredCv ? `The CV already tailored for this application:\n<tailored_cv>\n${tailoredCv}\n</tailored_cv>\n` : ""}
-${job ? `The job description${job.title ? ` (${job.title})` : ""}:\n<job_description>\n${job.jobText.slice(0, 12000)}\n</job_description>\n` : `No job description is on file; work from what the tailored CV and the company name suggest, and keep it concrete.\n`}
+${job ? `The job description${job.title ? ` (${job.title})` : ""}:\n<job_description>\n${job.jobText.slice(0, 20000)}\n</job_description>\n` : `No job description is on file; work from what the tailored CV and the company name suggest, and keep it concrete.\n`}
 ${hook ? `${hook}\n` : ""}${examples ? `${name}'s own style examples. Match their tone, rhythm and plainness; never copy their facts or sentences:\n<style_examples>\n${examples}\n</style_examples>\n` : ""}`;
 
   if (kind === "cover") {

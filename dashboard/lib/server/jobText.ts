@@ -76,7 +76,9 @@ export const decodeEntities = (s: string) =>
   );
 
 /** Readable text from an HTML fragment: block elements become line breaks, list items "- " bullets. */
-export function htmlToText(html: string): string {
+export const JD_MAX_CHARS = 20000;
+
+export function htmlToText(html: string, limit = JD_MAX_CHARS): string {
   return decodeEntities(
     html
       .replace(/<(script|style|noscript|svg|template|iframe)[\s\S]*?<\/\1>/gi, " ")
@@ -91,7 +93,7 @@ export function htmlToText(html: string): string {
     .filter(Boolean)
     .join("\n")
     .replace(/\n- \n/g, "\n")
-    .slice(0, 12000);
+    .slice(0, limit);
 }
 
 const titleCase = (slug: string) => slug.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -258,6 +260,55 @@ export function splitTitle(raw: string): { title: string; company: string } {
   return { title: t, company: "" };
 }
 
+/** Page chrome that is never part of a job description. */
+const stripChrome = (html: string) => html.replace(/<(nav|header|footer|aside|form|script|style|noscript|svg)\b[\s\S]*?<\/\1>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ");
+
+/** Inner HTML of the first element whose open tag matches `open` (same tag name, nesting respected). */
+function elementHtml(html: string, open: RegExp): string | null {
+  const m = open.exec(html);
+  if (!m) return null;
+  const tag = /^<([a-z0-9]+)/i.exec(m[0])![1];
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi");
+  re.lastIndex = m.index + m[0].length;
+  let depth = 1;
+  for (let t = re.exec(html); t; t = re.exec(html)) {
+    depth += t[1] ? -1 : t[0].endsWith("/>") ? 0 : 1;
+    if (!depth) return html.slice(m.index + m[0].length, t.index);
+  }
+  return html.slice(m.index + m[0].length);
+}
+
+/**
+ * The whole posting body from the DOM: the most specific content container that holds a real description
+ * (.job-description, [role=main], <main>, #content, <article>), else <body>, with nav/header/footer/scripts removed.
+ */
+export function mainText(html: string): string {
+  const clean = stripChrome(html);
+  const containers = [
+    /<[a-z0-9]+\b[^>]*(?:class|id)=["'][^"']*(?:job[-_ ]?description|jobdescription|job[-_ ]?details|posting[-_ ]?(?:body|content|description))[^"']*["'][^>]*>/i,
+    /<[a-z0-9]+\b[^>]*role=["']main["'][^>]*>/i,
+    /<main\b[^>]*>/i,
+    /<[a-z0-9]+\b[^>]*id=["']content["'][^>]*>/i,
+    /<article\b[^>]*>/i,
+  ];
+  let best = "";
+  for (const re of containers) {
+    const inner = elementHtml(clean, re);
+    const text = inner ? htmlToText(inner) : "";
+    if (text.length > best.length) best = text;
+    if (text.length >= 1500) return text; // a full description: stop at the most specific container
+  }
+  const body = htmlToText(elementHtml(clean, /<body\b[^>]*>/i) ?? clean);
+  return body.length > best.length * 1.5 ? body : best || body;
+}
+
+/** JSON-LD is often a teaser: use the longer text, keeping the JSON-LD part when the DOM text doesn't contain it. */
+function mergeDescriptions(ld: string, page: string): string {
+  if (page.length <= ld.length * 1.2) return ld;
+  const probe = ld.slice(0, 80).toLowerCase();
+  return (page.toLowerCase().includes(probe) ? page : `${ld}\n\n${page}`).slice(0, JD_MAX_CHARS);
+}
+
 /** Fetch a job posting URL and extract {company, title, description}. Throws only when the page can't be fetched at all. */
 export async function scrapeJobUrl(raw: string): Promise<ScrapedJob> {
   const u = assertPublicUrl(raw);
@@ -275,15 +326,16 @@ export async function scrapeJobUrl(raw: string): Promise<ScrapedJob> {
   const { html, finalUrl } = await getHtml(u.href);
   const ld = findJobPosting(html);
   const siteName = meta(html, "og:site_name");
-  if (ld?.title && ld.description) {
+  const pageText = mainText(html);
+  const ldText = ld?.description ? htmlToText(decodeEntities(ld.description)) : "";
+  if (ld?.title && ldText) {
     const org = typeof ld.hiringOrganization === "string" ? ld.hiringOrganization : ld.hiringOrganization?.name;
-    return done({ url: finalUrl, company: org || siteName, title: ld.title, description: htmlToText(decodeEntities(ld.description)), source: "json-ld" });
+    return done({ url: finalUrl, company: org || siteName, title: ld.title, description: mergeDescriptions(ldText, pageText), source: "json-ld" });
   }
-  const main = html.match(/<main[\s\S]*?<\/main>/i)?.[0] ?? html.match(/<article[\s\S]*?<\/article>/i)?.[0] ?? html.match(/<body[\s\S]*<\/body>/i)?.[0] ?? html;
   const pageTitle = htmlToText(html.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\n/g, " ");
   const split = splitTitle(meta(html, "og:title") || pageTitle);
   const h1 = htmlToText(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? "").replace(/\n/g, " ");
   const title = split.company ? split.title : h1 || split.title;
   const aggregator = /built ?in|linkedin|glassdoor|indeed|secret ?tel ?aviv/i.test(siteName);
-  return done({ url: finalUrl, company: split.company || (aggregator ? "" : siteName), title, description: htmlToText(main.replace(/<(nav|header|footer|aside|form)[\s\S]*?<\/\1>/gi, " ")), source: "page" });
+  return done({ url: finalUrl, company: split.company || (aggregator ? "" : siteName), title, description: pageText, source: "page" });
 }

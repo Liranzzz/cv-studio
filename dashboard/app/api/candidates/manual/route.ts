@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     added_at: new Date().toISOString(),
     age_days: 0,
     posted_age: "Added today",
-    raw_text: text.slice(0, 12000),
+    raw_text: text.slice(0, 20000),
     seniority_flag: seniorityFlag(title, text),
   };
   if (cooldown?.locked) entry.cooldown_override = { last_applied: cooldown.lastApplied, days_ago: cooldown.daysAgo };

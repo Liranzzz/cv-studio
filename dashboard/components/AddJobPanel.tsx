@@ -86,6 +86,9 @@ export function AddJobPanel({ onAdded, openSignal = 0 }: { onAdded: (id: string,
     }
   }
 
+  // Imported from a link, and the text in the box is short or has no requirements / responsibilities section.
+  const partialJd = fetched !== null && (form.jdText.trim().length < 500 || !/requirements?|responsibilit|qualifications?|what you('|’)?ll (do|bring)|you will|about you/i.test(form.jdText));
+
   async function submit(thenGenerate: boolean, override = false) {
     if (!canSubmit) return;
     setBusy(thenGenerate ? "generate" : "triage");
@@ -183,7 +186,12 @@ export function AddJobPanel({ onAdded, openSignal = 0 }: { onAdded: (id: string,
           <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {notice}
         </p>
       )}
-      {fetched?.complete && <p className="text-xs text-emerald-700">✓ Fetched the full posting. Check the details below, then add it.</p>}
+      {partialJd && (
+        <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" /> ⚠️ Only a partial description was extracted from this link — please paste the full JD text below before generating a CV.
+        </p>
+      )}
+      {fetched?.complete && !partialJd && <p className="text-xs text-emerald-700">✓ Fetched the full posting. Check the details below, then add it.</p>}
 
       {showFields && (
         <>
