@@ -72,6 +72,111 @@ export function ungroundedNumbers(master: string, generated: string): string[] {
   return [...bad];
 }
 
+// ---- contact header ----
+export type Contact = { phone: string; email: string; website: string; linkedin: string };
+
+const CONTACT_LINE_RE = /@|\+?\d[\d\s().-]{7,}\d|linkedin\.com/i;
+
+/** The header block: everything between the "# Name" line and the first "## " heading. */
+function headerLines(md: string): string[] {
+  const lines = md.split("\n");
+  const h1 = lines.findIndex((l) => /^#\s+\S/.test(l));
+  if (h1 < 0) return [];
+  const end = lines.findIndex((l, i) => i > h1 && /^##\s/.test(l));
+  return lines.slice(h1 + 1, end < 0 ? lines.length : end);
+}
+
+/** The contact line a CV must carry, from the verified config values (empty parts skipped). */
+export const contactLineOf = (c: Contact) => [c.phone, c.email, c.website, c.linkedin].map((x) => x.trim()).filter(Boolean).join(" | ");
+
+/**
+ * Overwrite the contact line(s) below "# Name" with the verified values: zero model drift. Replaces the first header line that
+ * looks like contact details (and drops further ones); when the model wrote none, inserts the line after the headline.
+ */
+export function normalizeContactLine(md: string, c: Contact): string {
+  const line = contactLineOf(c);
+  if (!line) return md;
+  const lines = md.split("\n");
+  const h1 = lines.findIndex((l) => /^#\s+\S/.test(l));
+  if (h1 < 0) return md;
+  const end = lines.findIndex((l, i) => i > h1 && /^##\s/.test(l));
+  const stop = end < 0 ? lines.length : end;
+  const hits: number[] = [];
+  for (let i = h1 + 1; i < stop; i++) if (CONTACT_LINE_RE.test(lines[i])) hits.push(i);
+  if (hits.length) {
+    lines[hits[0]] = line;
+    for (const i of hits.slice(1).reverse()) lines.splice(i, 1);
+    return lines.join("\n");
+  }
+  let at = h1 + 1;
+  while (at < stop && lines[at].trim()) at++; // after the headline block, before the first blank line
+  lines.splice(at, 0, line);
+  return lines.join("\n");
+}
+
+/** Hard check: phone digits, email and website appear verbatim in the header (a single wrong digit fails). */
+export function contactViolations(md: string, c: Contact): string[] {
+  const header = headerLines(md).join("\n");
+  const out: string[] = [];
+  const phone = c.phone.trim();
+  if (phone && !header.includes(phone)) {
+    out.push(`Contact header: the phone number must read exactly "${phone}".`);
+  }
+  if (c.email.trim() && !header.toLowerCase().includes(c.email.trim().toLowerCase())) out.push(`Contact header: the email must read exactly "${c.email.trim()}".`);
+  if (c.website.trim() && !header.toLowerCase().includes(c.website.trim().toLowerCase())) out.push(`Contact header: the website must read exactly "${c.website.trim()}" (clean URL only, no marketing text).`);
+  if (c.linkedin.trim() && !header.includes(c.linkedin.trim())) out.push(`Contact header: the LinkedIn URL must read exactly "${c.linkedin.trim()}".`);
+  return out;
+}
+
+// ---- KEY ACHIEVEMENTS vs PROFESSIONAL EXPERIENCE anti-duplication ----
+const STOP = new Set("a an and the of in to for with on at by from as is was were be been into across over that this its it their his her or per than then also".split(" "));
+const tokens = (s: string) =>
+  (s.toLowerCase().replace(/[*_`#]/g, " ").match(/[\p{L}\p{N}][\p{L}\p{N}.%$]*/gu) ?? []).filter((w) => !STOP.has(w));
+const OPENING_WORDS = 4;
+
+type Bullets = { heading: string; level: number; bullets: string[] };
+function bulletsBySection(md: string): Bullets[] {
+  const out: Bullets[] = [];
+  for (const line of stripComments(md).split("\n")) {
+    const h = /^(#{2,3})\s+(.+)$/.exec(line);
+    if (h) out.push({ heading: h[2].trim(), level: h[1].length, bullets: [] });
+    else if (/^\s*[-*+]\s+\S/.test(line)) out.at(-1)?.bullets.push(line.replace(/^\s*[-*+]\s+/, "").trim());
+  }
+  return out;
+}
+
+/** Bullet text after a leading "**Label:**" lead-in, so a label alone never counts as a shared opening. */
+const body = (b: string) => b.replace(/^\*\*[^*]+:\*\*\s*/, "");
+
+/**
+ * Each KEY ACHIEVEMENTS bullet must synthesize macro scope: fail when it shares >55% of its tokens with any single
+ * experience bullet (either direction, smaller set as the base) or repeats that bullet's opening phrase.
+ */
+export function achievementDuplicates(md: string, achievementsRe: RegExp = ACHIEVEMENTS_RE): string[] {
+  const sections = bulletsBySection(md);
+  const ach = sections.filter((s) => s.level === 2 && achievementsRe.test(s.heading)).flatMap((s) => s.bullets);
+  const exp = sections.filter((s) => s.level === 3).flatMap((s) => s.bullets);
+  const out: string[] = [];
+  for (const a of ach) {
+    const at = tokens(body(a));
+    const aSet = new Set(at);
+    const opening = at.slice(0, OPENING_WORDS).join(" ");
+    for (const e of exp) {
+      const et = tokens(body(e));
+      const eSet = new Set(et);
+      if (!aSet.size || !eSet.size) continue;
+      const shared = [...aSet].filter((w) => eSet.has(w)).length;
+      const overlap = shared / Math.min(aSet.size, eSet.size);
+      const sameOpening = at.length >= OPENING_WORDS && et.length >= OPENING_WORDS && opening === et.slice(0, OPENING_WORDS).join(" ");
+      if (overlap > 0.55 || sameOpening) {
+        out.push(`KEY ACHIEVEMENTS bullet repeats a PROFESSIONAL EXPERIENCE bullet (${Math.round(overlap * 100)}% shared wording${sameOpening ? ", same opening" : ""}): "${a.slice(0, 80)}..." vs "${e.slice(0, 80)}...". Rewrite it as a macro cross-role synthesis (domain-level scope and business outcome) with a different lead-in; never restate a role bullet.`);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 export type CvValidation = { ok: boolean; violations: string[] };
 
 /** "Company | Title | 2022-2026" -> "Company | 2022-2026": what must survive translation unchanged. */
@@ -80,13 +185,15 @@ const roleKey = (r: string) => {
   return `${parts[0]} | ${parts[parts.length - 1]}`;
 };
 
-export function validateTailoredCv(masterMd: string, generatedMd: string, opts: { translated?: boolean } = {}): CvValidation {
+export function validateTailoredCv(masterMd: string, generatedMd: string, opts: { translated?: boolean; contact?: Contact } = {}): CvValidation {
   const violations: string[] = [];
   const layout=layoutFor(masterMd);
   const want = cvSkeleton(layout.template);
   const got = cvSkeleton(generatedMd);
 
   violations.push(...structureErrors(layout.template, generatedMd, opts.translated, layout.rules).map(message => "Required structure: " + message));
+  if (opts.contact) violations.push(...contactViolations(generatedMd, opts.contact));
+  violations.push(...achievementDuplicates(generatedMd));
   if (opts.translated) {
     if (want.headings.length !== got.headings.length) {
       violations.push(`Keep exactly ${want.headings.length} top-level "## " sections, one per master section, in this order (translated): ${want.headings.map((h) => `"${h}"`).join(", ")}. Found ${got.headings.length}.`);

@@ -2,10 +2,11 @@ import {layoutFor} from "./resumeLayout";
 import { resumeStructure } from "../resumeStructure";
 import fs from "node:fs";
 import path from "node:path";
-import { cvSkeleton, validateTailoredCv, type CvValidation } from "./cvValidate";
+import { contactLineOf, cvSkeleton, normalizeContactLine, validateTailoredCv, type Contact, type CvValidation } from "./cvValidate";
 import { CV_DIR } from "./folders";
 import { aiSettings, llmText } from "./llm";
 import { sanitizeCvText } from "./pdf";
+import { ROLE_BULLET_CAP, ROLE_BULLET_MIN, bulletRange } from "../resumeStructure";
 import { candidateName, readUserConfig, type UserConfig } from "./userConfig";
 import { DEFAULT_LANG, langName, languageRule, type Lang } from "../languages";
 
@@ -22,6 +23,9 @@ export function cvFileName(title: string, cfg = readUserConfig()) {
   };
   return [limit(cfg.full_name), "CV", limit(title) || "Application"].filter(Boolean).join(" ") + ".md";
 }
+
+/** The verified contact details (user_config.json): the only source of the CV's contact line. */
+export const contactOf = (cfg = readUserConfig()): Contact => ({ phone: cfg.phone, email: cfg.email, website: cfg.website, linkedin: cfg.linkedin_url });
 
 const SYSTEM = (claudeMd: string, masterCv: string, cfg: UserConfig, lang: Lang) => {
   // English keeps the original, fully locked rules. Another language translates the headings and narrative, so those
@@ -69,14 +73,25 @@ ${structure.map((s,i)=>{
     const r=rules[i];
     const count=r?.count ?? "source";
     const bold=r?.bold ?? "source";
-    return JSON.stringify({heading:"#".repeat(s.level)+" "+s.title,bullets:count==="source"?s.count:count,
+    return JSON.stringify({heading:"#".repeat(s.level)+" "+s.title,bullets:(()=>{const g=bulletRange(s.level,s.count,count);return !g?"flexible":g[0]===g[1]?g[0]:g[0]+"-"+g[1];})(),
       openingProse:count==="source"&&s.prose,wording:r?.wording??"rewrite",
       emphasis:bold==="source"?(s.count&&s.bold===s.count?"bold highlight per bullet":"as in source"):bold==="required"?"bold highlight per bullet":bold,
       guidance:r?.note||""});
   }).join("\n")}
 - Remove HTML comments, internal tags and instructional notes.
 - Preserve facts, dates, ownership, metrics and their attribution. Never add experience, numbers or claims that are not in the master CV. Do not state total years of experience anywhere.
-- Keep the header block (name, ${en ? "headline, " : ""}contact lines) exactly as in the master CV${en ? "" : ` (translate only the headline into ${L})`}. Never include a personal website or portfolio link (LinkedIn only)${forbidden.length ? `, and never include any of these strings: ${forbidden.map((f) => `"${f}"`).join(", ")}` : ""}.
+- Keep the header block (name, ${en ? "headline, " : ""}contact lines) exactly as in the master CV${en ? "" : ` (translate only the headline into ${L})`}. The contact line directly below the headline is locked and overwritten programmatically from verified settings (${contactLineOf(contactOf(cfg)) || "as in the master CV"}): copy it character for character and add no marketing text, tagline or portfolio hook anywhere in the CV${forbidden.length ? `, and never include any of these strings: ${forbidden.map((f) => `"${f}"`).join(", ")}` : ""}.
+
+Company, market and geography intelligence (reason silently with native thinking, then write; never output <analysis> tags, notes or reasoning):
+- Target company and product domain: what it builds, its business model (B2B enterprise SaaS, AI/RAG/knowledge platform, DevTools/API, fintech, healthtech, consumer/mobile) and stage (0->1 startup vs enterprise scale).
+- Operating geography and market: global sales from Israeli R&D (use Panasonic Global, IKEA and the carrier work with Vodafone, Airtel, Orange as proof) vs the Israeli domestic enterprise market (Clalit, Shufersal, Brinks and local operational or revenue impact) vs regulated industries. Mention only what the master CV states.
+- The hiring manager's number-one pain and the candidate's biggest risk for this role: pick ONE coherent positioning angle, grounded strictly in the master CV, that neutralizes that risk.
+
+Section separation (no duplication):
+- PROFESSIONAL SUMMARY (3-4 lines): executive positioning that ties the B.Design background, hands-on AI prototyping and the macro career record to the target company's domain, geography and stage.
+- KEY ACHIEVEMENTS (4 executive synthesis bullets): macro, cross-role and cross-domain impact, e.g. (1) building an AI product domain 0->1 across 50+ enterprise organizations, (2) enterprise time-to-value from 17 weeks to 3 and the 10%-15% ARR uplift, (3) 0->1 founding PM work (first PM at Torq.io, the 3-month no-code pivot, the 600% mobile revenue growth at NeoGames), (4) enterprise RAG v2 and LLM-as-judge quality leadership with 30% fewer hallucinations. Choose and order by relevance to this job. NEVER copy sentences or reuse the lead-in of any PROFESSIONAL EXPERIENCE bullet; a programmatic check rejects more than 55% shared wording or the same opening phrase.
+- PROFESSIONAL EXPERIENCE: strict reverse-chronological order. A role with more than ${ROLE_BULLET_CAP} source bullets (CommBox) gets ${ROLE_BULLET_MIN}-${ROLE_BULLET_CAP} high-signal bullets, never a wall of text. Bullet 1 under CommBox and bullet 1 under Torq.io must address the company's primary product or market need, so never bury domain ownership at bullet 6. Depth follows relevance: 3-5 bullets for high-alignment roles, 1-2 quantified bullets for earlier roles.
+- Natural executive PM English: no "spearheaded", "synergy", "leveraged", "orchestrated", "visionary". Bold 1-2 metrics or outcomes per experience bullet, exactly as the master states them.
 
 Employment history: strict reverse-chronological order, relevance-driven depth (across all dates):
 - NEVER reorder roles by relevance. List only roles in the output layout.
@@ -104,7 +119,7 @@ ${en ? "" : `${languageRule(lang)}\n\n`}BEFORE WRITING, work through these 4 ste
 3. Candidate bullet evaluation: score candidate achievements on (a) direct relevance to this job over broad similarity, (b) clarity of personal ownership, using the master CV's own verb ("led", "owned", "helped lead", "partnered", "contributed"; never upgrade it), (c) specificity of scope plus a documented outcome, (d) zero redundancy across bullets. Keep the winners.
 4. Audit each claim against the master. Preserve actual professional identity, dates, personal contribution, attribution and estimates. Keep each metric attached to its initiative and beneficiary. Do not treat the target title as a credential. Check the strongest relevant evidence appears first.
 
-Reply with the tailored CV Markdown inside one block and nothing else:
+Reply with the tailored CV Markdown inside one block and nothing else (no <analysis>, no notes):
 <cv>
 ...the tailored CV Markdown...
 </cv>`;
@@ -132,7 +147,7 @@ function extractCv(text: string): string {
   if (!cv) throw new Error("The AI reply was missing the <cv> block.");
   if ((cv.match(/\[OPTION [AB]/gi) ?? []).length > 1 || /\boption a\b[\s\S]*\boption b\b/i.test(cv))
     throw new Error("The tailored CV still contains both summary options.");
-  const cleaned = cleanCv(cv);
+  const cleaned = normalizeContactLine(cleanCv(cv), contactOf());
   if (/\boption [ab]\b/i.test(cleaned)) throw new Error("The tailored CV still contains both summary options.");
   return cleaned;
 }
@@ -195,7 +210,7 @@ export function finishManualCv(reply: string, lang: Lang = DEFAULT_LANG): Tailor
   const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
   const cvMarkdown = extractCv(`<cv>${lenientCvBody(reply)}</cv>`);
   if (cvMarkdown.trim().length < 200) throw new Error("That reply looks too short to be a full CV. Copy the AI's entire answer and paste it again.");
-  return requireStructure({ cvMarkdown, validation: { ...validateTailoredCv(masterCv, cvMarkdown, { translated: lang !== "en" }), repaired: false } });
+  return requireStructure({ cvMarkdown, validation: { ...validateTailoredCv(masterCv, cvMarkdown, { translated: lang !== "en", contact: contactOf() }), repaired: false } });
 }
 
 export async function tailorCv(job: TailorJob): Promise<TailorResult> {
@@ -203,7 +218,7 @@ export async function tailorCv(job: TailorJob): Promise<TailorResult> {
 
   const translated = (job.lang ?? DEFAULT_LANG) !== "en";
   const first = extractAiCv(await llmText({ system, prompt, maxTokens: 64000, effort: "high" }));
-  const check = validateTailoredCv(masterCv, first, { translated });
+  const check = validateTailoredCv(masterCv, first, { translated, contact: contactOf() });
   if (check.ok) return { cvMarkdown: first, validation: { ...check, repaired: false } };
 
   const repairPrompt = `${prompt}
@@ -219,7 +234,7 @@ Return the corrected, complete CV. Fix exactly these problems and keep everythin
   let best = { cvMarkdown: first, validation: { ...check, repaired: false } };
   try {
     const second = extractAiCv(await llmText({ system, prompt: repairPrompt, maxTokens: 64000, effort: "high" }));
-    const recheck = validateTailoredCv(masterCv, second, { translated });
+    const recheck = validateTailoredCv(masterCv, second, { translated, contact: contactOf() });
     const blocked = (v: CvValidation) => v.violations.some(x => x.startsWith("Required structure:"));
     if (!blocked(recheck) && (blocked(check) || recheck.violations.length <= check.violations.length)) {
       best = { cvMarkdown: second, validation: { ...recheck, repaired: true } };

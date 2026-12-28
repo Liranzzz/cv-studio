@@ -55,6 +55,39 @@ assert.deepEqual(structureErrors(custom,custom.replace("Publications","פרסו�
 assert.deepEqual(structureErrors(master,master),[]);
 console.log("PASS: custom sections, unbolded bullets, translation and no achievements");
 
+contactAndDuplicationTests();
+
+function contactAndDuplicationTests(){
+  const {validateTailoredCv,normalizeContactLine,achievementDuplicates}=require("../lib/server/cvValidate");
+  const {structureErrors}=require("../lib/resumeStructure");
+  const contact={phone:"+972-52-3528673",email:"liranzzz@gmail.com",website:"www.liranzehavi.com",linkedin:"https://www.linkedin.com/in/liranzehavi/"};
+  const line=Object.values(contact).join(" | ");
+  const m="# Liran Zehavi\n**Senior PM**\n"+line+"\n## SUMMARY\nIntro\n## KEY ACHIEVEMENTS\n* **A** one\n* **B** two\n## EXPERIENCE\n### CommBox | PM | 2022 - 2026\n"+Array.from({length:10},(_,i)=>"* Bullet "+i+" about thing "+i).join("\n");
+  // (b) corrupted phone: caught by the validator, fixed deterministically by the normalizer
+  const bad=m.replace("52-3528673","52-3528678");
+  assert(validateTailoredCv(m,bad,{contact}).violations.some(v=>v.startsWith("Contact header")));
+  assert(validateTailoredCv(m,m.replace("www.liranzehavi.com","liranzehavi.com"),{contact}).violations.some(v=>/website/.test(v)));
+  const fixed=normalizeContactLine(bad,contact);
+  assert(fixed.includes(line)&&!fixed.includes("3528678"));
+  assert(!validateTailoredCv(m,fixed,{contact}).violations.some(v=>v.startsWith("Contact header")));
+  assert.equal(normalizeContactLine("# N\n**H**\n## S\nx",contact),"# N\n**H**\n"+line+"\n## S\nx"); // inserted when missing
+  assert.equal(normalizeContactLine(m,contact).split("\n").filter(l=>l.includes("@")).length,1);
+  // (c) KEY ACHIEVEMENTS copy-paste duplication
+  const dup=["## KEY ACHIEVEMENTS","* **Enterprise RAG:** Owned RAG v2 and multi-LLM architecture, reducing hallucinations by 30%.","## EXPERIENCE","### CommBox | PM | 2022 - 2026","* Owned RAG v2 and multi-LLM architecture, reducing hallucinations by 30% across enterprise customers."].join("\n");
+  assert(achievementDuplicates(dup).length===1);
+  const same=dup.replace("Owned RAG v2 and multi-LLM architecture, reducing hallucinations by 30%.","Built AI Agent Settings so customers configure agents without support, cutting setup from 10 days to hours.").replace("Owned RAG v2 and multi-LLM architecture, reducing hallucinations by 30% across enterprise customers.","Built AI Agent Settings so customers configure agents without support, cutting setup from 10 days to hours.");
+  assert(achievementDuplicates(same).length===1);
+  const macro=["## KEY ACHIEVEMENTS","* **Domain ownership:** Established the AI product line from zero across 50+ organizations.","## EXPERIENCE","### CommBox | PM | 2022 - 2026","* Led RAG v2 and the multi-LLM architecture, reducing hallucinations by 30%."].join("\n");
+  assert.deepEqual(achievementDuplicates(macro),[]);
+  // role bullet range: 10-bullet role must be cut to 6-7, shorter roles may flex 1..n
+  assert(structureErrors(m,m).length===1);
+  const cut=(n)=>m.split("\n").filter(l=>!/^\* Bullet (\d)/.test(l)||Number(/Bullet (\d)/.exec(l)[1])<n).join("\n");
+  assert.deepEqual(structureErrors(m,cut(7)),[]);
+  assert.deepEqual(structureErrors(m,cut(6)),[]);
+  assert(structureErrors(m,cut(5)).length===1);
+  console.log("PASS: contact lock, corrupted phone fix, achievements duplication guard, role bullet range");
+}
+
 layoutTests();
 
 function layoutTests(){

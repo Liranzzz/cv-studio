@@ -20,6 +20,9 @@ export type JobSource = {
   builtin?: boolean;
 };
 
+/** One real project / case study from the candidate's portfolio site, used as an outreach hook (never inside the CV). */
+export type PortfolioHighlight = { title: string; company?: string; domain: string; summary: string; url?: string };
+
 export type UserConfig = {
   install_id: string;
   telemetry_enabled: boolean;
@@ -29,6 +32,8 @@ export type UserConfig = {
   email: string;
   phone: string;
   linkedin_url: string;
+  website: string; // shown as the bare domain in the CV contact line, e.g. "www.example.com"
+  portfolio_highlights: PortfolioHighlight[]; // hooks for cover letters / outreach notes (see portfolioHookRule)
   target_roles: string[];
   negative_keywords: string[];
   excluded_companies: string[];
@@ -55,6 +60,8 @@ const DEFAULTS: Omit<UserConfig, "job_sources" | "target_roles" | "negative_keyw
   email: "",
   phone: "",
   linkedin_url: "",
+  website: "",
+  portfolio_highlights: [],
   years_experience: null,
   email_enabled: false,
   location_filter: "Israel",
@@ -116,3 +123,19 @@ export function updateUserConfig(patch: Partial<UserConfig>): UserConfig {
 
 /** "Liran Zehavi" -> used in prompts, file names and the cover letter signature. */
 export const candidateName = (cfg = readUserConfig()) => cfg.full_name.trim() || "the candidate";
+
+/** The deterministic CV contact line: phone | email | website | LinkedIn, from user_config.json only (empty parts skipped). */
+export const contactLine = (cfg = readUserConfig()) =>
+  [cfg.phone, cfg.email, cfg.website, cfg.linkedin_url].map((x) => x?.trim()).filter(Boolean).join(" | ");
+
+/** Prompt block for cover letters and outreach notes: pick ONE portfolio project and invite the reader to the site. */
+export function portfolioHookRule(cfg = readUserConfig()): string {
+  const site = cfg.website.trim();
+  const items = (cfg.portfolio_highlights ?? []).filter((h) => h?.title && h?.summary);
+  if (!site || !items.length) return "";
+  const list = items.map((h, i) => `${i + 1}. ${h.title}${h.company ? ` (${h.company})` : ""} [${h.domain}]: ${h.summary}`).join("\n");
+  return `PORTFOLIO HOOK (${site}): choose the single portfolio item below that best matches this company's domain and pain, and add ONE concise, natural sentence inviting the reader to see it at ${site} (name the project, say why it is relevant, no marketing language). Use only the facts in the item; career facts still come from the master CV. If no item is relevant, skip the hook.
+<portfolio_highlights>
+${list}
+</portfolio_highlights>`;
+}

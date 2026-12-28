@@ -89,5 +89,14 @@
       "enabled": true,
       "builtin": true
     }
+  ],
+  "website": "",
+  "portfolio_highlights": [
+    {
+      "title": "Example case study title",
+      "company": "Example Co",
+      "domain": "e.g. Enterprise AI / Fintech / Consumer mobile",
+      "summary": "One sentence on the problem, what you did and the outcome, as published on your site."
+    }
   ]
 }

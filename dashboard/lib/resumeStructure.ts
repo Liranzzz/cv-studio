@@ -17,6 +17,18 @@ export function resumeStructure(md: string) {
   return sections;
 }
 
+/** A role (### section) with more source bullets than this is capped to ROLE_BULLET_MIN..ROLE_BULLET_CAP, e.g. a 10-bullet CommBox. */
+export const ROLE_BULLET_CAP = 7;
+export const ROLE_BULLET_MIN = 6;
+
+/** Allowed bullet range for a section: roles may flex by relevance (1..source, capped); everything else is exact. */
+export function bulletRange(level: number, source: number, count: "source" | "flexible" | number): [number, number] | null {
+  if (count === "flexible") return null;
+  if (count !== "source") return [count, count];
+  if (level !== 3 || !source) return [source, source];
+  return source > ROLE_BULLET_CAP ? [ROLE_BULLET_MIN, ROLE_BULLET_CAP] : [1, source];
+}
+
 export function structureErrors(master: string, draft: string, translated = false, rules:Rule[] = []) {
   const expected = resumeStructure(master);
   const actual = resumeStructure(draft);
@@ -26,9 +38,9 @@ export function structureErrors(master: string, draft: string, translated = fals
     if (s.level !== a.level || (!translated && s.title !== a.title)) return ["Restore heading " + s.title];
     const rule=rules[i];
     const count=rule?.count ?? "source";
-    const target=count==="source"?s.count:count;
-    if (target!=="flexible" && a.count!==target) return [s.title+": expected "+target+" bullets, found "+a.count];
-    if (target==="flexible" && !a.count && !a.prose && actual[i+1]?.level!==3) return [s.title+": missing content"];
+    const range=bulletRange(s.level,s.count,count);
+    if (range && (a.count<range[0] || a.count>range[1])) return [s.title+": expected "+(range[0]===range[1]?range[0]:range[0]+"-"+range[1])+" bullets, found "+a.count];
+    if (!range && !a.count && !a.prose && actual[i+1]?.level!==3) return [s.title+": missing content"];
     if (count==="source" && s.prose && !a.prose) return [s.title+": keep the opening paragraph"];
     const bold=rule?.bold ?? "source";
     if ((bold==="required" || (bold==="source" && s.count && s.bold===s.count)) && a.bold!==a.count)

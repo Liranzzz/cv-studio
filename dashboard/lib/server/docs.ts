@@ -5,7 +5,7 @@ import { CV_DIR, CV_FILE_RE, safeFolder } from "./folders";
 import { findJobForFolder } from "./jobText";
 import { llmText } from "./llm";
 import { stripForbidden } from "./pdf";
-import { candidateName, readUserConfig, type UserConfig } from "./userConfig";
+import { candidateName, portfolioHookRule, readUserConfig, type UserConfig } from "./userConfig";
 import { DEFAULT_LANG, languageRule, type Lang } from "../languages";
 
 /** Cover letter signature (CLAUDE.md §6) from Profile & Settings: name, email, phone, LinkedIn. */
@@ -39,7 +39,7 @@ function claudeSection(n: 6 | 7): string {
   return match[0].trim();
 }
 
-/** Enforce the hard rules in code: no em/en dashes, no portfolio link, no model-written opening or signature. */
+/** Enforce the hard rules in code: no em/en dashes, no model-written opening or signature. */
 function cleanBody(raw: string, cfg: UserConfig): string {
   const name = cfg.full_name.trim();
   return stripForbidden(raw, cfg.tailoring.forbidden_strings)
@@ -79,6 +79,7 @@ export async function generateDoc(folder: string, kind: DocKind, cvFile?: string
   const masterCv = fs.readFileSync(path.join(CV_DIR, "Master_CV.md"), "utf8");
   const examples = (kind === "cover" ? cfg.tailoring.cover_letter_examples : cfg.tailoring.outreach_examples).trim();
 
+  const hook = portfolioHookRule(cfg);
   const context = `Master CV (the only source of career facts):
 <master_cv>
 ${masterCv}
@@ -86,7 +87,7 @@ ${masterCv}
 
 ${tailoredCv ? `The CV already tailored for this application:\n<tailored_cv>\n${tailoredCv}\n</tailored_cv>\n` : ""}
 ${job ? `The job description${job.title ? ` (${job.title})` : ""}:\n<job_description>\n${job.jobText.slice(0, 12000)}\n</job_description>\n` : `No job description is on file; work from what the tailored CV and the company name suggest, and keep it concrete.\n`}
-${examples ? `${name}'s own style examples. Match their tone, rhythm and plainness; never copy their facts or sentences:\n<style_examples>\n${examples}\n</style_examples>\n` : ""}`;
+${hook ? `${hook}\n` : ""}${examples ? `${name}'s own style examples. Match their tone, rhythm and plainness; never copy their facts or sentences:\n<style_examples>\n${examples}\n</style_examples>\n` : ""}`;
 
   if (kind === "cover") {
     const prompt = `Write the body of a cover letter from ${name} to ${company}.
